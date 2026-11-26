@@ -42,6 +42,15 @@ function buildInsert(body: any, empresa: { tenantId: string; companyId: string }
     phone: 'phone',
     address: 'address',
     cai: 'cai',
+    contact_name: 'contact_name',
+    contact_phone: 'contact_phone',
+    supplier_type: 'supplier_type',
+    payment_type: 'payment_type',
+    payment_terms: 'payment_terms',
+    city: 'city',
+    country: 'country',
+    languages: 'languages',
+    freight_type: 'freight_type',
   };
 
   for (const [bodyField, dbColumn] of Object.entries(fieldMap)) {
@@ -144,6 +153,15 @@ export const PATCH = async (request: Request) => {
       address: 'address',
       cai: 'cai',
       isFavorite: 'isFavorite',
+      contact_name: 'contact_name',
+      contact_phone: 'contact_phone',
+      supplier_type: 'supplier_type',
+      payment_type: 'payment_type',
+      payment_terms: 'payment_terms',
+      city: 'city',
+      country: 'country',
+      languages: 'languages',
+      freight_type: 'freight_type',
     };
 
     const updates: any = { updatedAt: new Date().toISOString() };
