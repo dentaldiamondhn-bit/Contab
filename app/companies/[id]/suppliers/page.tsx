@@ -134,7 +134,6 @@ export default function SuppliersPage() {
         const data = await res.json();
         console.log('Frontend: Suppliers loaded:', data.length, 'suppliers');
         setSuppliers(data);
-        setFilteredSuppliers(data);
       } else {
         console.error('Frontend: API response not ok:', res.status, res.statusText);
       }
@@ -578,7 +577,9 @@ export default function SuppliersPage() {
             <div className="text-center py-8">Cargando...</div>
           ) : filteredSuppliers.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
-              No se encontraron proveedores. Cree uno nuevo para comenzar.
+              {favoritesOnly
+                ? 'No hay proveedores favoritos todavía.'
+                : 'No se encontraron proveedores. Cree uno nuevo para comenzar.'}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -600,7 +601,13 @@ export default function SuppliersPage() {
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
-                          <button onClick={() => toggleSupplierFavorite(supplier)} title="Favorito">
+                          <button
+                            onClick={() => toggleSupplierFavorite(supplier)}
+                            title="Favorito"
+                            className="p-1.5 -m-0.5 rounded hover:bg-gray-100"
+                            aria-label={supplier.isFavorite ? 'Quitar de favoritos' : 'Marcar como favorito'}
+                            aria-pressed={!!supplier.isFavorite}
+                          >
                             <Star
                               className={`w-4 h-4 ${supplier.isFavorite ? 'fill-yellow-400 text-yellow-400' : 'text-gray-400'}`}
                             />
