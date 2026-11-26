@@ -25,6 +25,15 @@ interface Supplier {
   phone?: string;
   address?: string;
   cai?: string;
+  contact_name?: string;
+  contact_phone?: string;
+  supplier_type?: string;
+  payment_type?: string;
+  payment_terms?: number;
+  city?: string;
+  country?: string;
+  languages?: string;
+  freight_type?: string;
   creditLimit: number;
   currentBalance: number;
   isActive: boolean;
@@ -75,6 +84,15 @@ export default function SuppliersPage() {
     phone: '',
     address: '',
     cai: '',
+    contact_name: '',
+    contact_phone: '',
+    supplier_type: '',
+    payment_type: 'contado',
+    payment_terms: 7,
+    city: '',
+    country: 'HN',
+    languages: '',
+    freight_type: '',
     creditLimit: 0,
     isActive: true,
   });
@@ -319,11 +337,19 @@ export default function SuppliersPage() {
     }
     setRtnError('');
 
+    if (formData.payment_type === 'credito') {
+      const dias = Number(formData.payment_terms);
+      if (!dias || dias < 7 || dias > 180) {
+        alert('Los días de plazo de crédito deben estar entre 7 y 180.');
+        return;
+      }
+    }
+
     try {
       const supplierData = {
         ...formData,
         companyId,
-        payment_terms: parseInt(formData.payment_terms),
+        payment_terms: formData.payment_type === 'contado' ? null : Number(formData.payment_terms),
       };
       console.log('Frontend: Creating supplier:', supplierData);
       
@@ -360,6 +386,14 @@ export default function SuppliersPage() {
     }
     setRtnError('');
 
+    if (formData.payment_type === 'credito') {
+      const dias = Number(formData.payment_terms);
+      if (!dias || dias < 7 || dias > 180) {
+        alert('Los días de plazo de crédito deben estar entre 7 y 180.');
+        return;
+      }
+    }
+
     try {
       const res = await fetch(`/api/suppliers?companyId=${companyId}`, {
         method: 'PATCH',
@@ -367,7 +401,7 @@ export default function SuppliersPage() {
         body: JSON.stringify({
           id: selectedSupplier.id,
           ...formData,
-          payment_terms: parseInt(formData.payment_terms),
+          payment_terms: formData.payment_type === 'contado' ? null : Number(formData.payment_terms),
         }),
       });
 
@@ -414,6 +448,15 @@ export default function SuppliersPage() {
       phone: supplier.phone || '',
       address: supplier.address || '',
       cai: supplier.cai || '',
+      contact_name: supplier.contact_name ?? '',
+      contact_phone: supplier.contact_phone ?? '',
+      supplier_type: supplier.supplier_type ?? '',
+      payment_type: supplier.payment_type ?? 'contado',
+      payment_terms: supplier.payment_terms ?? 7,
+      city: supplier.city ?? '',
+      country: supplier.country ?? 'HN',
+      languages: supplier.languages ?? '',
+      freight_type: supplier.freight_type ?? '',
       creditLimit: supplier.creditLimit || 0,
       isActive: supplier.isActive,
     });
@@ -435,6 +478,15 @@ export default function SuppliersPage() {
       phone: '',
       address: '',
       cai: '',
+      contact_name: '',
+      contact_phone: '',
+      supplier_type: '',
+      payment_type: 'contado',
+      payment_terms: 7,
+      city: '',
+      country: 'HN',
+      languages: '',
+      freight_type: '',
       creditLimit: 0,
       isActive: true,
     });
@@ -730,6 +782,25 @@ export default function SuppliersPage() {
               />
             </div>
 
+            <div className="text-xs font-medium text-gray-400 uppercase tracking-wider">Contacto</div>
+            <div className="space-y-2">
+              <Label>Nombre del vendedor</Label>
+              <Input
+                value={formData.contact_name}
+                onChange={(e) => setFormData({ ...formData, contact_name: e.target.value })}
+                placeholder="Nombre del vendedor"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Teléfono del vendedor</Label>
+              <Input
+                value={formData.contact_phone}
+                onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
+                placeholder="8888-9999"
+              />
+            </div>
+
             <div className="space-y-2">
               <Label>Dirección</Label>
               <Input
@@ -737,6 +808,26 @@ export default function SuppliersPage() {
                 onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                 placeholder="Dirección completa"
               />
+            </div>
+
+            <div className="text-xs font-medium text-gray-400 uppercase tracking-wider">Dirección ampliada</div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Ciudad</Label>
+                <Input
+                  value={formData.city}
+                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                  placeholder="Tegucigalpa"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>País</Label>
+                <Input
+                  value={formData.country}
+                  onChange={(e) => setFormData({ ...formData, country: e.target.value })}
+                  placeholder="HN"
+                />
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -747,6 +838,76 @@ export default function SuppliersPage() {
                 placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX"
               />
             </div>
+
+            <div className="text-xs font-medium text-gray-400 uppercase tracking-wider">Clasificación</div>
+            <div className="space-y-2">
+              <Label>Tipo de proveedor</Label>
+              <Select
+                value={formData.supplier_type}
+                onValueChange={(value) => setFormData({ ...formData, supplier_type: value })}
+              >
+                <SelectTrigger>
+                  <SelectValue>{formData.supplier_type || 'Seleccione...'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="materiales">Materiales</SelectItem>
+                  <SelectItem value="limpieza">Limpieza</SelectItem>
+                  <SelectItem value="equipos">Equipos</SelectItem>
+                  <SelectItem value="servicios">Servicios</SelectItem>
+                  <SelectItem value="alimentos">Alimentos</SelectItem>
+                  <SelectItem value="otros">Otros</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Tipo de flete</Label>
+              <Select
+                value={formData.freight_type}
+                onValueChange={(value) => setFormData({ ...formData, freight_type: value })}
+              >
+                <SelectTrigger>
+                  <SelectValue>{formData.freight_type || 'Seleccione...'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="local">Local</SelectItem>
+                  <SelectItem value="terrestre">Terrestre</SelectItem>
+                  <SelectItem value="maritimo">Marítimo</SelectItem>
+                  <SelectItem value="aereo">Aéreo</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="text-xs font-medium text-gray-400 uppercase tracking-wider">Pago</div>
+            <div className="space-y-2">
+              <Label>Tipo de pago</Label>
+              <Select
+                value={formData.payment_type}
+                onValueChange={(value) => setFormData({ ...formData, payment_type: value })}
+              >
+                <SelectTrigger>
+                  <SelectValue>{formData.payment_type === 'credito' ? 'Crédito' : 'Contado'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="contado">Contado</SelectItem>
+                  <SelectItem value="credito">Crédito</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {formData.payment_type === 'credito' && (
+              <div className="space-y-2">
+                <Label>Días de plazo</Label>
+                <Input
+                  type="number"
+                  min="7"
+                  max="180"
+                  value={formData.payment_terms}
+                  onChange={(e) => setFormData({ ...formData, payment_terms: parseInt(e.target.value) || 0 })}
+                  placeholder="30"
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -774,6 +935,14 @@ export default function SuppliersPage() {
                     <SelectItem value="false">Inactivo</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Idiomas</Label>
+                <Input
+                  value={formData.languages}
+                  onChange={(e) => setFormData({ ...formData, languages: e.target.value })}
+                  placeholder="Español, Inglés"
+                />
               </div>
             </div>
           </div>
