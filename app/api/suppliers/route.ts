@@ -41,6 +41,7 @@ function buildInsert(body: any, empresa: { tenantId: string; companyId: string }
     email: 'email',
     phone: 'phone',
     address: 'address',
+    cai: 'cai',
   };
 
   for (const [bodyField, dbColumn] of Object.entries(fieldMap)) {
@@ -141,6 +142,8 @@ export const PATCH = async (request: Request) => {
       email: 'email',
       phone: 'phone',
       address: 'address',
+      cai: 'cai',
+      isFavorite: 'isFavorite',
     };
 
     const updates: any = { updatedAt: new Date().toISOString() };
