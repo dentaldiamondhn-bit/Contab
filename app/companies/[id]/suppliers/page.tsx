@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Search, Plus, Building2, Phone, Mail, MapPin, History, CreditCard, AlertCircle, ChevronLeft, Trash2, Edit, Menu, FileText, ShoppingCart, BarChart3, Upload, Download } from 'lucide-react';
+import { Search, Plus, Building2, Phone, Mail, MapPin, History, CreditCard, AlertCircle, ChevronLeft, Trash2, Edit, Menu, FileText, ShoppingCart, BarChart3, Upload, Download, Star } from 'lucide-react';
 
 import { formatDateForDisplay, formatDateRange, isDateExpired } from '@/lib/date-utils';
 import SupplierPriceHistory from '@/components/purchasing/SupplierPriceHistory';
@@ -24,9 +24,11 @@ interface Supplier {
   email?: string;
   phone?: string;
   address?: string;
+  cai?: string;
   creditLimit: number;
   currentBalance: number;
   isActive: boolean;
+  isFavorite?: boolean;
   tenantId?: string;
   companyId?: string;
   createdAt?: string;
@@ -51,6 +53,7 @@ export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [filteredSuppliers, setFilteredSuppliers] = useState<Supplier[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -71,6 +74,7 @@ export default function SuppliersPage() {
     email: '',
     phone: '',
     address: '',
+    cai: '',
     creditLimit: 0,
     isActive: true,
   });
@@ -107,17 +111,18 @@ export default function SuppliersPage() {
   }, [companyId]);
 
   useEffect(() => {
+    const base = favoritesOnly ? suppliers.filter(s => s.isFavorite === true) : suppliers;
     if (searchTerm.trim() === '') {
-      setFilteredSuppliers(suppliers);
+      setFilteredSuppliers(base);
     } else {
-      const filtered = suppliers.filter(s =>
+      const filtered = base.filter(s =>
         s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         s.rtn.toLowerCase().includes(searchTerm.toLowerCase()) ||
         s.commercial_name?.toLowerCase().includes(searchTerm.toLowerCase())
       );
       setFilteredSuppliers(filtered);
     }
-  }, [searchTerm, suppliers]);
+  }, [searchTerm, suppliers, favoritesOnly]);
 
   const loadSuppliers = async () => {
     try {
@@ -159,6 +164,28 @@ export default function SuppliersPage() {
     } catch (error) {
       console.error('Error toggling supplier active:', error);
       alert('Error al cambiar el estado');
+    }
+  };
+
+  const toggleSupplierFavorite = async (supplier: Supplier) => {
+    try {
+      const res = await fetch(`/api/suppliers?companyId=${companyId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: supplier.id, isFavorite: !supplier.isFavorite }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        console.error('Error toggling supplier favorite:', err);
+        alert('No se pudo marcar el proveedor como favorito');
+        return;
+      }
+      const updated = await res.json();
+      setSuppliers(prev => prev.map(s => s.id === updated.id ? { ...s, isFavorite: updated.isFavorite } : s));
+      setFilteredSuppliers(prev => prev.map(s => s.id === updated.id ? { ...s, isFavorite: updated.isFavorite } : s));
+    } catch (error) {
+      console.error('Error toggling supplier favorite:', error);
+      alert('Error al marcar como favorito');
     }
   };
 
@@ -387,6 +414,7 @@ export default function SuppliersPage() {
       email: supplier.email || '',
       phone: supplier.phone || '',
       address: supplier.address || '',
+      cai: supplier.cai || '',
       creditLimit: supplier.creditLimit || 0,
       isActive: supplier.isActive,
     });
@@ -407,6 +435,7 @@ export default function SuppliersPage() {
       email: '',
       phone: '',
       address: '',
+      cai: '',
       creditLimit: 0,
       isActive: true,
     });
@@ -517,14 +546,26 @@ export default function SuppliersPage() {
       </div>
 
       {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-        <Input
-          placeholder="Buscar por nombre, RTN o razón social..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="pl-10"
-        />
+      <div className="flex gap-2 items-center">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+          <Input
+            placeholder="Buscar por nombre, RTN o razón social..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10"
+          />
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setFavoritesOnly(!favoritesOnly)}
+          className={favoritesOnly
+            ? 'bg-yellow-100 text-yellow-800 hover:bg-yellow-200'
+            : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}
+        >
+          ⭐ Favoritos
+        </Button>
       </div>
 
       {/* Suppliers List */}
@@ -558,7 +599,14 @@ export default function SuppliersPage() {
                         {formatRTN(supplier.rtn)}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-medium">{supplier.name}</div>
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => toggleSupplierFavorite(supplier)} title="Favorito">
+                            <Star
+                              className={`w-4 h-4 ${supplier.isFavorite ? 'fill-yellow-400 text-yellow-400' : 'text-gray-400'}`}
+                            />
+                          </button>
+                          <div className="font-medium">{supplier.name}</div>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="text-sm">
@@ -681,6 +729,15 @@ export default function SuppliersPage() {
                 value={formData.address}
                 onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                 placeholder="Dirección completa"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>CAI</Label>
+              <Input
+                value={formData.cai}
+                onChange={(e) => setFormData({ ...formData, cai: e.target.value })}
+                placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX"
               />
             </div>
 
