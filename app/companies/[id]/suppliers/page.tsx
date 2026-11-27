@@ -641,6 +641,7 @@ export default function SuppliersPage() {
                     <th className="text-left py-3 px-4">RTN</th>
                     <th className="text-left py-3 px-4">Nombre</th>
                     <th className="text-left py-3 px-4">Contacto</th>
+                    <th className="text-left py-3 px-4">Vendedor</th>
                     <th className="text-center py-3 px-4">Estado</th>
                     <th className="text-center py-3 px-4">Acciones</th>
                   </tr>
@@ -671,6 +672,12 @@ export default function SuppliersPage() {
                         <div className="text-sm">
                           {supplier.phone && <div>{supplier.phone}</div>}
                           {supplier.email && <div className="text-gray-500">{supplier.email}</div>}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="text-sm">
+                          {supplier.contact_name && <div>{supplier.contact_name}</div>}
+                          {supplier.contact_phone && <div className="text-gray-500">{supplier.contact_phone}</div>}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-center">
