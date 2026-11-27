@@ -37,8 +37,21 @@ export function Select({ value, onValueChange, children }: SelectProps) {
   );
 }
 
-export function SelectValue({ placeholder }: { placeholder?: string }) {
+export function SelectValue({
+  placeholder,
+  children,
+}: {
+  placeholder?: string;
+  children?: React.ReactNode;
+}) {
   const { value } = useSelectContext();
+  if (children !== undefined) {
+    return (
+      <span className={cn("truncate", !value && "text-gray-400")}>
+        {children}
+      </span>
+    );
+  }
   return (
     <span className={cn("truncate", !value && "text-gray-400")}>
       {value || placeholder}
