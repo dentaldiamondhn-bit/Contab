@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +17,7 @@ import { Search, Plus, FileText, Calendar, CreditCard, AlertCircle, ChevronLeft,
 import PaymentManager from '@/components/purchases/PaymentManager';
 
 import { formatDateForDisplay, formatDateRange, isDateExpired, formatDateForInput } from '@/lib/date-utils';
+import { calculateItemTotals } from '@/lib/purchase-totals';
 interface Supplier {
   id: string;
   rtn: string;
@@ -95,6 +97,7 @@ export default function PurchasesPage() {
   const [expenseCategory, setExpenseCategory] = useState('administrative');
   const [documentUrl, setDocumentUrl] = useState('');
   const [taxRate, setTaxRate] = useState(15);
+  const [priceIncludesTax, setPriceIncludesTax] = useState(false);
 
   const [items, setItems] = useState<PurchaseItem[]>([]);
   const [newItem, setNewItem] = useState<Partial<PurchaseItem>>({
@@ -111,6 +114,16 @@ export default function PurchasesPage() {
 
   const [caiError, setCaiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const handlePriceIncludesTaxChange = (checked: boolean) => {
+    setPriceIncludesTax(checked);
+    setItems((current) =>
+      current.map((item) => ({
+        ...item,
+        ...calculateItemTotals(item, item.tax_rate ?? taxRate, checked),
+      }))
+    );
+  };
 
   // Calculate totals
   const calculateTotals = useCallback(() => {
@@ -236,33 +249,18 @@ export default function PurchasesPage() {
   };
 
   const calculateItemValues = (item: Partial<PurchaseItem>): PurchaseItem => {
-    const quantity = item.quantity || 0;
-    const unitPrice = item.unit_price || 0;
-    const discountPercentage = item.discount_percentage || 0;
-    const itemTaxRate = item.tax_rate || taxRate;
-
-    const grossSubtotal = quantity * unitPrice;
-    const discountAmount = Math.round(grossSubtotal * (discountPercentage / 100));
-    const subtotalValue = grossSubtotal - discountAmount;
-    const taxAmountValue = Math.round(subtotalValue * (itemTaxRate / 100));
-    const totalValue = subtotalValue + taxAmountValue;
-
     return {
       product_id: item.product_id,
       product_code: item.product_code,
       product_name: item.product_name || '',
       description: item.description || '',
-      quantity,
+      quantity: item.quantity || 0,
       unit: item.unit,
       units_per_package: item.units_per_package,
       total_cost: item.total_cost,
-      unit_price: unitPrice,
-      discount_percentage: discountPercentage,
-      discount_amount: discountAmount,
-      subtotal: subtotalValue,
-      tax_rate: itemTaxRate,
-      tax_amount: taxAmountValue,
-      total: totalValue,
+      unit_price: item.unit_price || 0,
+      discount_percentage: item.discount_percentage || 0,
+      ...calculateItemTotals(item, taxRate, priceIncludesTax),
     } as PurchaseItem;
   };
 
@@ -394,6 +392,7 @@ export default function PurchasesPage() {
     setExpenseCategory('administrative');
     setDocumentUrl('');
     setTaxRate(15);
+    setPriceIncludesTax(false);
     setItems([]);
     setNewItem({
       product_name: '',
@@ -442,6 +441,7 @@ export default function PurchasesPage() {
     setExpenseCategory((purchase as any).expense_category || 'administrative');
     setDocumentUrl((purchase as any).document_url || '');
     setTaxRate((purchase as any).tax_rate || 15);
+    setPriceIncludesTax(false);
     setItems((purchase as any).items || []);
     setShowEditModal(true);
   };
@@ -452,31 +452,9 @@ export default function PurchasesPage() {
       return;
     }
 
-    const item: PurchaseItem = {
-      product_name: newItem.product_name!,
-      description: newItem.description || '',
-      quantity: newItem.quantity || 1,
-      unit: newItem.unit || 'Unidad',
-      units_per_package: newItem.units_per_package || 1,
-      unit_price: newItem.unit_price || 0,
-      discount_percentage: newItem.discount_percentage || 0,
-      discount_amount: 0,
-      subtotal: (newItem.quantity || 1) * (newItem.unit_price || 0),
-      tax_rate: taxRate,
-      tax_amount: 0,
-      total: 0,
-      total_cost: (newItem as any).total_cost || 0,
-    };
+    const calculatedItem = calculateItemValues(newItem);
 
-    // Calculate discount amount
-    item.discount_amount = item.subtotal * (item.discount_percentage / 100);
-    item.subtotal = item.subtotal - item.discount_amount;
-    
-    // Calculate tax and total
-    item.tax_amount = item.subtotal * (item.tax_rate / 100);
-    item.total = item.subtotal + item.tax_amount;
-
-    setItems([...items, item]);
+    setItems([...items, calculatedItem]);
     setNewItem({
       product_name: '',
       description: '',
@@ -934,6 +912,15 @@ export default function PurchasesPage() {
                     <SelectItem value="0">Exento (0%)</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="price-includes-tax-create"
+                  checked={priceIncludesTax}
+                  onCheckedChange={handlePriceIncludesTaxChange}
+                />
+                <Label htmlFor="price-includes-tax-create">Los precios ya incluyen ISV</Label>
               </div>
 
               <div className="space-y-2">
@@ -1595,6 +1582,15 @@ export default function PurchasesPage() {
                   max="100"
                   step="0.1"
                 />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="price-includes-tax-edit"
+                  checked={priceIncludesTax}
+                  onCheckedChange={handlePriceIncludesTaxChange}
+                />
+                <Label htmlFor="price-includes-tax-edit">Los precios ya incluyen ISV</Label>
               </div>
 
               {/* Totals */}
