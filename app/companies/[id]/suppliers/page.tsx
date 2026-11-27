@@ -451,7 +451,7 @@ export default function SuppliersPage() {
       contact_name: supplier.contact_name ?? '',
       contact_phone: supplier.contact_phone ?? '',
       supplier_type: supplier.supplier_type ?? '',
-      payment_type: supplier.payment_type ?? 'contado',
+      payment_type: supplier.payment_type ?? (supplier.payment_terms ? 'credito' : 'contado'),
       payment_terms: supplier.payment_terms ?? 7,
       city: supplier.city ?? '',
       country: supplier.country ?? 'HN',

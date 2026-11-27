@@ -34,7 +34,7 @@ function buildInsert(body: any, empresa: { tenantId: string; companyId: string }
     updatedAt: new Date().toISOString(),
   };
 
-  // Map body fields to database columns (using camelCase as confirmed in schema cache)
+  // Map body fields to database columns (camelCase legacy columns, snake_case new ones)
   const fieldMap: Record<string, string> = {
     rtn: 'rtn',
     name: 'name',
