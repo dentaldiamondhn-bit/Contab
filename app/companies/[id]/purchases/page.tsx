@@ -17,7 +17,7 @@ import { Search, Plus, FileText, Calendar, CreditCard, AlertCircle, ChevronLeft,
 import PaymentManager from '@/components/purchases/PaymentManager';
 
 import { formatDateForDisplay, formatDateRange, isDateExpired, formatDateForInput } from '@/lib/date-utils';
-import { calculateItemTotals } from '@/lib/purchase-totals';
+import { calculateItemTotals, calculateNewItemTotals } from '@/lib/purchase-totals';
 interface Supplier {
   id: string;
   rtn: string;
@@ -260,7 +260,7 @@ export default function PurchasesPage() {
       total_cost: item.total_cost,
       unit_price: item.unit_price || 0,
       discount_percentage: item.discount_percentage || 0,
-      ...calculateItemTotals(item, taxRate, priceIncludesTax),
+      ...calculateNewItemTotals(item, taxRate, priceIncludesTax),
     } as PurchaseItem;
   };
 
@@ -1577,7 +1577,10 @@ export default function PurchasesPage() {
                 <Input
                   type="number"
                   value={taxRate}
-                  onChange={(e) => setTaxRate(parseFloat(e.target.value) || 15)}
+                  onChange={(e) => {
+                    const parsedTaxRate = parseFloat(e.target.value);
+                    setTaxRate(Number.isFinite(parsedTaxRate) ? parsedTaxRate : 15);
+                  }}
                   min="0"
                   max="100"
                   step="0.1"

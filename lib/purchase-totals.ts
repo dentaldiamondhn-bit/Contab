@@ -47,3 +47,11 @@ export function calculateItemTotals(
     total: subtotal + taxAmount,
   };
 }
+
+export function calculateNewItemTotals(
+  item: PurchaseTotalsInput,
+  globalTaxRate: number,
+  priceIncludesTax: boolean
+): PurchaseTotalsResult {
+  return calculateItemTotals({ ...item, tax_rate: undefined }, globalTaxRate, priceIncludesTax);
+}
