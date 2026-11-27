@@ -23,6 +23,7 @@ interface Supplier {
   commercial_name?: string;
   supplier_type: string;
   payment_terms: number;
+  cai?: string;
 }
 
 interface Product {
@@ -585,9 +586,9 @@ export default function PurchasesPage() {
 
   return (
     <div className="container mx-auto p-6 space-y-6">
-      {/* Header */}
+        {/* Header */}
       <div className="flex justify-between items-center mb-6">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => router.push(`/companies/${companyId}/modules`)}>
             <ChevronLeft className="h-4 w-4 mr-2" /> Atrás
           </Button>
@@ -597,37 +598,41 @@ export default function PurchasesPage() {
           </div>
         </div>
         
-        {/* Single Dropdown Menu - Same level as title */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-10 px-3">
-              <Menu className="w-4 h-4 mr-2" />
-              Menú
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="bottom" className="w-64" forceMount>
-            <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/modules`)}>
-              <ChevronLeft className="w-4 h-4 mr-2" />
-              Menú Principal
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/suppliers`)}>
-              <FileText className="w-4 h-4 mr-2" />
-              Proveedores
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/accounts-payable`)}>
-              <CreditCard className="w-4 h-4 mr-2" />
-              Ctas. por Pagar
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/purchases/dashboard`)}>
-              <BarChart3 className="w-4 h-4 mr-2" />
-              Dashboard de Compras
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => { resetForm(); setShowCreateModal(true); }} className="bg-cyan-50 text-cyan-700 hover:bg-cyan-100">
-              <Plus className="w-4 h-4 mr-2" />
-              Nueva Compra
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => { resetForm(); setShowCreateModal(true); }}>
+            <Plus className="w-4 h-4 mr-2" /> Nueva Compra
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="h-10 px-3">
+                <Menu className="w-4 h-4 mr-2" />
+                Menú
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="bottom" className="w-64" forceMount>
+              <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/modules`)}>
+                <ChevronLeft className="w-4 h-4 mr-2" />
+                Menú Principal
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/suppliers`)}>
+                <FileText className="w-4 h-4 mr-2" />
+                Proveedores
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/accounts-payable`)}>
+                <CreditCard className="w-4 h-4 mr-2" />
+                Ctas. por Pagar
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push(`/companies/${companyId}/purchases/dashboard`)}>
+                <BarChart3 className="w-4 h-4 mr-2" />
+                Dashboard de Compras
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => { resetForm(); setShowCreateModal(true); }} className="bg-cyan-50 text-cyan-700 hover:bg-cyan-100">
+                <Plus className="w-4 h-4 mr-2" />
+                Nueva Compra
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       {/* Stats */}
@@ -806,15 +811,21 @@ export default function PurchasesPage() {
                   onValueChange={(value) => {
                     const supplier = suppliers.find(s => s.id === value);
                     setSelectedSupplier(supplier || null);
+                    // Autocompletar CAI del proveedor si tiene uno
+                    if (supplier?.cai) {
+                      setCai(formatCAI(supplier.cai));
+                    } else {
+                      setCai('');
+                    }
                   }}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Seleccione un proveedor" />
+                    <SelectValue>{selectedSupplier?.name || 'Seleccione un proveedor'}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {suppliers.map((supplier) => (
                       <SelectItem key={supplier.id} value={supplier.id}>
-                        {supplier.name} ({supplier.rtn})
+                        {supplier.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -823,6 +834,11 @@ export default function PurchasesPage() {
                   <div className="text-sm text-gray-600 bg-gray-50 p-2 rounded">
                     <span className="font-medium">RTN:</span> {selectedSupplier.rtn} | 
                     <span className="font-medium"> Términos:</span> {selectedSupplier.payment_terms} días
+                    {selectedSupplier.cai && (
+                      <div className="text-xs text-cyan-600 mt-1">
+                        <span className="font-medium">CAI:</span> {selectedSupplier.cai}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1000,7 +1016,7 @@ export default function PurchasesPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-2">
                       <Label>Unidad</Label>
                       <select
@@ -1050,6 +1066,17 @@ export default function PurchasesPage() {
                         placeholder="Ej: 50"
                       />
                     </div>
+                    <div className="space-y-2">
+                      <Label>Precio Unit. (Auto)</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={newItem.unit_price}
+                        onChange={(e) => setNewItem({ ...newItem, unit_price: parseFloat(e.target.value) || 0 })}
+                        className="bg-gray-50 font-bold"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-4 gap-3">
@@ -1097,17 +1124,6 @@ export default function PurchasesPage() {
                           });
                         }}
                         placeholder="Total compra"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Precio Unit. (Auto)</Label>
-                      <Input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={newItem.unit_price}
-                        onChange={(e) => setNewItem({ ...newItem, unit_price: parseFloat(e.target.value) || 0 })}
-                        className="bg-gray-50 font-bold"
                       />
                     </div>
                     <div className="space-y-2">
@@ -1383,7 +1399,7 @@ export default function PurchasesPage() {
                   }}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Seleccione un proveedor" />
+                    <SelectValue>{selectedSupplier?.name || 'Seleccione un proveedor'}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {suppliers.map((supplier) => (
