@@ -18,6 +18,7 @@ import PaymentManager from '@/components/purchases/PaymentManager';
 
 import { formatDateForDisplay, formatDateRange, isDateExpired, formatDateForInput } from '@/lib/date-utils';
 import { calculateItemTotals, calculateNewItemTotals } from '@/lib/purchase-totals';
+import { calculatePurchaseSummaryTotals } from '@/lib/purchase-summary-totals';
 interface Supplier {
   id: string;
   rtn: string;
@@ -127,15 +128,7 @@ export default function PurchasesPage() {
 
   // Calculate totals
   const calculateTotals = useCallback(() => {
-    const grossTotal = items.reduce(
-      (sum, item) => sum + (item.total_cost ?? item.total ?? 0),
-      0
-    );
-    const discountAmount = items.reduce((sum, item) => sum + item.discount_amount, 0);
-    const divisor = 1 + taxRate / 100;
-    const subtotal = divisor > 0 ? grossTotal / divisor : grossTotal;
-    const taxAmount = grossTotal - subtotal;
-    return { subtotal, taxAmount, discountAmount, total: grossTotal };
+    return calculatePurchaseSummaryTotals(items, taxRate);
   }, [items, taxRate]);
 
   const { subtotal, taxAmount, total } = calculateTotals();
@@ -1178,7 +1171,7 @@ export default function PurchasesPage() {
                           <td className="p-2 text-center">{item.units_per_package || 1}</td>
                           <td className="p-2 text-right">{item.discount_percentage}%</td>
                           <td className="p-2 text-right">{formatCurrency(item.tax_amount)}</td>
-                          <td className="p-2 text-right font-medium">{formatCurrency(item.total_cost || 0)}</td>
+                          <td className="p-2 text-right font-medium">{formatCurrency(item.total_cost || item.total || 0)}</td>
                           <td className="p-2 text-center">
                             <Button
                               variant="ghost"

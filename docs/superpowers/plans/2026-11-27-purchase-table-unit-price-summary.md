@@ -4,7 +4,7 @@
 
 **Goal:** Quitar `P.Unit` de la tabla de artículos y hacer que el resumen derive su subtotal del total ya mostrado, restando el IVA incluido.
 
-**Architecture:** Dos cambios en `app/companies/[id]/purchases/page.tsx`: una edición de presentación (encabezado, celda y `colSpan`) y una edición de `calculateTotals()`. El helper `lib/purchase-totals.ts` y el cálculo por artículo quedan intactos; el resumen y los totales guardados pasan a usar la columna `Total` visible.
+**Architecture:** Dos cambios en `app/companies/[id]/purchases/page.tsx`: una edición de presentación (encabezado, celda y `colSpan`) y una edición de `calculateTotals()` que delega en `lib/purchase-summary-totals.ts`. El helper `lib/purchase-totals.ts` y el cálculo por artículo quedan intactos; el resumen, la celda `Total` visible y los totales guardados usan el mismo fallback `item.total_cost || item.total || 0`.
 
 **Tech Stack:** Next.js 16.4.5, React, TypeScript, Tailwind; verificación con aserción `node` sobre el source, `lib/purchase-totals.test.ts` y `npx tsc --noEmit --incremental false`.
 
@@ -25,10 +25,10 @@
 
 ## Review Focus
 
-- Total de tabla `1150` con tasa `15%`: el resumen debe mostrar `Subtotal 1000`, `ISV 150`, `TOTAL 1150` — cubierto por la aserción de la fórmula y de la tasa por defecto.
-- Tasa `18%` o `0%`: el divisor debe usar `taxRate` de la pantalla, no un `1.15` fijo — cubierto por `divisor uses selected tax rate`, `taxRate dependency present` y `tax rate options kept`.
-- Artículo del modal de edición sin `total_cost`: debe usar `item.total` como respaldo — cubierto por `gross total from displayed Total`.
-- Checkbox “Los precios ya incluyen ISV”: no debe alterar la fórmula del resumen — cubierto por `summary ignores priceIncludesTax`.
+- Total de tabla `1150` con tasa `15%`: el resumen debe mostrar `Subtotal 1000`, `ISV 150`, `TOTAL 1150` — cubierto por `lib/purchase-summary-totals.test.ts` y la aserción de la tasa por defecto.
+- Tasa `18%` o `0%`: el divisor debe usar `taxRate` de la pantalla, no un `1.15` fijo — cubierto por `lib/purchase-summary-totals.test.ts`, `calculateTotals` dependency y `tax rate options kept`.
+- Artículo del modal de edición sin `total_cost`, o con `total_cost: 0` y `total` real: debe usar `item.total` como respaldo — cubierto por `lib/purchase-summary-totals.test.ts` y la celda visible.
+- Checkbox “Los precios ya incluyen ISV”: no debe alterar la fórmula del resumen — cubierto por la firma de `calculatePurchaseSummaryTotals(items, taxRate)`.
 - Resumen y guardado: deben usar la misma `calculateTotals()` y conservar el payload por artículo — cubierto por `submit totals use calculateTotals`, `unit price payload kept` y `helper untouched`.
 
 ---
@@ -155,8 +155,10 @@ git commit -m "fix(purchases): remove unit price column from items table"
 ### Task 2: Derivar el resumen desde la columna `Total`
 
 **Files:**
-- Modify: `app/companies/[id]/purchases/page.tsx` (`calculateTotals()` 129-135)
-- Test: aserción `node` temporal sobre el source (sin archivo nuevo)
+- Modify: `app/companies/[id]/purchases/page.tsx` (`calculateTotals()` 129-135 y celda `Total`)
+- Add: `lib/purchase-summary-totals.ts`
+- Add: `lib/purchase-summary-totals.test.ts`
+- Test: aserción `node` temporal sobre el source y test directo del helper de resumen
 
 **Interfaces:**
 - Consumes: `items: PurchaseItem[]` con `total_cost?: number`, `total: number`, `discount_amount: number`; `taxRate: number` del estado de la pantalla.
@@ -229,19 +231,11 @@ por:
 
 ```tsx
   const calculateTotals = useCallback(() => {
-    const grossTotal = items.reduce(
-      (sum, item) => sum + (item.total_cost ?? item.total ?? 0),
-      0
-    );
-    const discountAmount = items.reduce((sum, item) => sum + item.discount_amount, 0);
-    const divisor = 1 + taxRate / 100;
-    const subtotal = divisor > 0 ? grossTotal / divisor : grossTotal;
-    const taxAmount = grossTotal - subtotal;
-    return { subtotal, taxAmount, discountAmount, total: grossTotal };
+    return calculatePurchaseSummaryTotals(items, taxRate);
   }, [items, taxRate]);
 ```
 
-No tocar ninguna otra línea del archivo.
+Implementar `lib/purchase-summary-totals.ts` con `calculatePurchaseSummaryTotals(items, taxRate)`, usando `item.total_cost || item.total || 0` para el bruto, y actualizar la celda `Total` visible al mismo fallback. No tocar ninguna otra línea del archivo.
 
 - [ ] **Step 4: Ejecutar la aserción y confirmar que pasa**
 
@@ -267,3 +261,9 @@ git commit -m "fix(purchases): derive summary totals from displayed total"
 ```
 
 **Final check:** `git status --short` en la rama debe estar limpio; `main` conserva sus cambios sin commit ajenos.
+
+## Final amendment after review
+
+La revisión final encontró que `total_cost` se inicializa en `0`, por lo que `item.total_cost ?? item.total ?? 0` nunca usaba el total real. La implementación final usa `item.total_cost || item.total || 0` en `lib/purchase-summary-totals.ts` y en la celda `Total` visible, y `calculateTotals()` solo delega en el helper.
+
+Las aserciones literal del Step 1 quedan supersedidas por `lib/purchase-summary-totals.test.ts`, que verifica comportamiento con `1150@15%`, `1180@18%`, `1000@0%`, ausencia de `total_cost` y `total_cost: 0` con `total: 132`.
