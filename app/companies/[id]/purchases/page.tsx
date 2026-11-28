@@ -1184,7 +1184,7 @@ export default function PurchasesPage() {
                           <td className="p-2 text-right">{item.discount_percentage}%</td>
                           <td className="p-2 text-right">{formatCurrency(item.subtotal)}</td>
                           <td className="p-2 text-right">{formatCurrency(item.tax_amount)}</td>
-                          <td className="p-2 text-right font-medium">{formatCurrency(item.total)}</td>
+                          <td className="p-2 text-right font-medium">{formatCurrency(item.total_cost || 0)}</td>
                           <td className="p-2 text-center">
                             <Button
                               variant="ghost"
