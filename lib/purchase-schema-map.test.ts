@@ -36,6 +36,8 @@ assert.deepEqual(fila, {
   tax_amount: 150,
   total_amount: 1150,
   status: 'PENDING',
+  amount_paid: 0,
+  balance_due: 1150,
   due_date: '2026-12-27',
   notes: JSON.stringify({
     cai: 'CAI-001',
@@ -52,6 +54,25 @@ assert.deepEqual(fila, {
 });
 
 console.log('purchase insert schema mapping OK');
+
+const filaContado: any = purchaseInsertDe(
+  {
+    supplier_id: 'supplier-1',
+    invoice_number: 'F-002',
+    invoice_date: '2026-11-27',
+    subtotal: 1000,
+    tax_amount: 150,
+    total: 1150,
+    is_credit: false,
+  },
+  empresa,
+  { total: 1150, isCredit: false, ahora }
+);
+assert.equal(filaContado.status, 'PAID');
+assert.equal(filaContado.amount_paid, 1150);
+assert.equal(filaContado.balance_due, 0);
+
+console.log('purchase cash insert schema mapping OK');
 
 const transformada = transformPurchase({
   id: 'purchase-1',
@@ -186,6 +207,8 @@ console.log('purchase update schema mapping OK');
 assert.deepEqual(purchaseRecomputeDe(1150, 1150, false, ahora), { status: 'PAID', amount_paid: 1150, balance_due: 0, updated_at: ahora });
 assert.deepEqual(purchaseRecomputeDe(500, 1150, true, ahora), { status: 'PARTIAL', amount_paid: 500, balance_due: 650, updated_at: ahora });
 assert.deepEqual(purchaseRecomputeDe(0, 1150, true, ahora), { status: 'PENDING', amount_paid: 0, balance_due: 1150, updated_at: ahora });
-assert.deepEqual(purchaseRecomputeDe(0, 1150, false, ahora), { status: 'PARTIAL', amount_paid: 0, balance_due: 1150, updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(0, 1150, false, ahora), { status: 'PAID', amount_paid: 1150, balance_due: 0, updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(500, 1150, false, ahora), { status: 'PAID', amount_paid: 1150, balance_due: 0, updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(0, 0, false, ahora), { status: 'PAID', amount_paid: 0, balance_due: 0, updated_at: ahora });
 
 console.log('purchase recompute schema mapping OK');

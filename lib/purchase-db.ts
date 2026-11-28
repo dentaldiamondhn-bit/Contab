@@ -142,6 +142,9 @@ export function purchaseInsertDe(
 ) {
   const ahora = opciones.ahora || new Date().toISOString();
   const fecha = body.invoice_date || ahora.split('T')[0];
+  const total = Math.round(Number(opciones.total) || 0);
+  const isCredit = !!opciones.isCredit;
+  const estado = purchaseRecomputeDe(0, total, isCredit, ahora);
   return {
     supplier_id: body.supplier_id || null,
     supplier_name: body.supplier_name || '',
@@ -150,21 +153,23 @@ export function purchaseInsertDe(
     purchase_date: fecha,
     net_amount: Math.round(Number(body.subtotal) || 0),
     tax_amount: Math.round(Number(body.tax_amount) || 0),
-    total_amount: Math.round(Number(opciones.total) || 0),
-    status: opciones.isCredit ? 'PENDING' : 'PAID',
-    due_date: opciones.isCredit ? body.due_date || null : null,
+    total_amount: total,
+    status: estado.status,
+    amount_paid: estado.amount_paid,
+    balance_due: estado.balance_due,
+    due_date: isCredit ? body.due_date || null : null,
     notes: JSON.stringify({
       cai: body.cai || null,
       tax_rate: body.tax_rate ?? 15,
       purchase_type: body.purchase_type || 'expense',
       expense_category: body.expense_category || null,
       document_url: body.document_url || null,
-      is_credit: !!opciones.isCredit,
+      is_credit: isCredit,
     }),
     tenant_id: empresa.tenantId,
     company_id: empresa.companyId,
     created_at: ahora,
-    updated_at: ahora,
+    updated_at: estado.updated_at,
   };
 }
 
@@ -245,13 +250,16 @@ export function purchaseUpdateDe(body: any, notasPrevias: any, opciones: { ahora
 }
 
 export function purchaseRecomputeDe(paid: number, total: number, isCredit: boolean, ahora?: string) {
+  const updated_at = ahora || new Date().toISOString();
+  if (!isCredit) {
+    return { status: 'PAID', amount_paid: total, balance_due: 0, updated_at };
+  }
   const balance = Math.max(total - paid, 0);
   let status: string;
   if (balance <= 0) status = 'PAID';
   else if (paid > 0) status = 'PARTIAL';
-  else if (isCredit) status = 'PENDING';
-  else status = 'PARTIAL';
-  return { status, amount_paid: paid, balance_due: balance, updated_at: ahora || new Date().toISOString() };
+  else status = 'PENDING';
+  return { status, amount_paid: paid, balance_due: balance, updated_at };
 }
 
 export function transformPurchase(p: any): any {
