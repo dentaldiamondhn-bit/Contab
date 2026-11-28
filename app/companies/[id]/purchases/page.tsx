@@ -1146,7 +1146,6 @@ export default function PurchasesPage() {
                       <th className="text-center p-2">Cant. x Paquete</th>
                       <th className="text-right p-2">P.Unit</th>
                       <th className="text-right p-2">Desc.</th>
-                      <th className="text-right p-2">Subtotal</th>
                       <th className="text-right p-2">ISV</th>
                       <th className="text-right p-2">Total</th>
                       <th className="text-center p-2"></th>
@@ -1155,7 +1154,7 @@ export default function PurchasesPage() {
                   <tbody>
                     {items.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="text-center p-4 text-gray-500">
+                        <td colSpan={8} className="text-center p-4 text-gray-500">
                           No hay artículos agregados
                         </td>
                       </tr>
@@ -1176,7 +1175,6 @@ export default function PurchasesPage() {
                           <td className="p-2 text-center">{item.units_per_package || 1}</td>
                           <td className="p-2 text-right">{formatCurrency(item.unit_price)}</td>
                           <td className="p-2 text-right">{item.discount_percentage}%</td>
-                          <td className="p-2 text-right">{formatCurrency(item.subtotal)}</td>
                           <td className="p-2 text-right">{formatCurrency(item.tax_amount)}</td>
                           <td className="p-2 text-right font-medium">{formatCurrency(item.total_cost || 0)}</td>
                           <td className="p-2 text-center">
