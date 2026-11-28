@@ -73,7 +73,11 @@ assert.equal(payables[0].paymentAudit.recordedBy, 'Sully Chieza', 'usuario que r
 assert.equal(payables[1].supplier_name, 'Dicosa', 'nombre guardado en la compra');
 assert.equal(payables[1].total, 5000, 'total convertido a centavos');
 assert.equal(payables[1].balance_due, 5000, 'saldo completo sin pagos');
-assert.deepEqual(payables[1].paymentAudit, { paidBy: '', recordedBy: '' }, 'sin pagos');
+assert.deepEqual(
+  payables[1].paymentAudit,
+  { paidBy: '', recordedBy: '', paymentDate: '' },
+  'sin pagos'
+);
 assert.equal(payables[1].invoicePreview.invoiceNumber, 'F-001');
 assert.equal(payables[1].invoicePreview.items[0].description, 'Aceite');
 assert.equal(payables[1].invoicePreview.total, 50);

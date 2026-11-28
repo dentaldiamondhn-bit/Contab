@@ -183,9 +183,9 @@ assert.deepEqual(updates, {
 
 console.log('purchase update schema mapping OK');
 
-assert.deepEqual(purchaseRecomputeDe(1150, 1150, false, ahora), { status: 'PAID', updated_at: ahora });
-assert.deepEqual(purchaseRecomputeDe(500, 1150, true, ahora), { status: 'PARTIAL', updated_at: ahora });
-assert.deepEqual(purchaseRecomputeDe(0, 1150, true, ahora), { status: 'PENDING', updated_at: ahora });
-assert.deepEqual(purchaseRecomputeDe(0, 1150, false, ahora), { status: 'PARTIAL', updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(1150, 1150, false, ahora), { status: 'PAID', amount_paid: 1150, balance_due: 0, updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(500, 1150, true, ahora), { status: 'PARTIAL', amount_paid: 500, balance_due: 650, updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(0, 1150, true, ahora), { status: 'PENDING', amount_paid: 0, balance_due: 1150, updated_at: ahora });
+assert.deepEqual(purchaseRecomputeDe(0, 1150, false, ahora), { status: 'PARTIAL', amount_paid: 0, balance_due: 1150, updated_at: ahora });
 
 console.log('purchase recompute schema mapping OK');

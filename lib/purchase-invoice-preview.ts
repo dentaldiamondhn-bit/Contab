@@ -16,6 +16,7 @@ function numero(valor: any): number {
 
 export function buildPurchaseInvoicePreview(purchase: any) {
   const notas = notasDe(purchase);
+  const paymentAudit = purchase?.paymentAudit || {};
   const items = Array.isArray(purchase?.items) ? purchase.items : [];
 
   const subtotal = numero(
@@ -63,6 +64,9 @@ export function buildPurchaseInvoicePreview(purchase: any) {
     cai: String(purchase?.cai || notas.cai || ''),
     status: String(purchase?.status || ''),
     documentUrl: String(purchase?.document_url || notas.document_url || ''),
+    paymentDate: String(paymentAudit.paymentDate || ''),
+    paidBy: String(paymentAudit.paidBy || ''),
+    recordedBy: String(paymentAudit.recordedBy || ''),
     taxRate: numero(notas.tax_rate ?? purchase?.tax_rate),
     items: lineas,
     subtotal,

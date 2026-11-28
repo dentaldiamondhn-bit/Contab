@@ -38,13 +38,17 @@ assert.equal(
 );
 assert.equal(resolveRecordedBy({}, []), 'system', 'sin identidad');
 
-assert.deepEqual(latestPaymentAudit([]), { paidBy: '', recordedBy: '' }, 'sin pagos');
+assert.deepEqual(
+  latestPaymentAudit([]),
+  { paidBy: '', recordedBy: '', paymentDate: '' },
+  'sin pagos'
+);
 assert.deepEqual(
   latestPaymentAudit([
     { paid_by: 'Viejo', recorded_by: 'A', created_at: '2026-01-01', payment_date: '2026-01-01' },
     { paid_by: 'Banco', recorded_by: 'Sully Chieza', created_at: '2026-02-01', payment_date: '2026-02-01' }
   ]),
-  { paidBy: 'Banco', recordedBy: 'Sully Chieza' },
+  { paidBy: 'Banco', recordedBy: 'Sully Chieza', paymentDate: '2026-02-01' },
   'pago más reciente por created_at'
 );
 assert.deepEqual(
@@ -52,14 +56,33 @@ assert.deepEqual(
     { paid_by: 'Temprano', recorded_by: 'A', created_at: '2026-02-01', payment_date: '2026-02-01' },
     { paid_by: 'Tarde', recorded_by: 'B', created_at: '2026-02-01', payment_date: '2026-02-02' }
   ]),
-  { paidBy: 'Tarde', recordedBy: 'B' },
+  { paidBy: 'Tarde', recordedBy: 'B', paymentDate: '2026-02-02' },
   'desempate por payment_date'
 );
 assert.deepEqual(
   latestPaymentAudit([{ created_at: '2026-02-01', amount: 100 }]),
-  { paidBy: '', recordedBy: '' },
+  { paidBy: '', recordedBy: '', paymentDate: '2026-02-01' },
   'pago sin columnas nuevas'
 );
+
+const auditoriaReciente = latestPaymentAudit([
+  {
+    created_at: '2026-11-27T10:00:00.000Z',
+    payment_date: '2026-11-27',
+    paid_by: 'Efectivo',
+    recorded_by: 'Otro Usuario'
+  },
+  {
+    created_at: '2026-11-28T10:00:00.000Z',
+    payment_date: '2026-11-28',
+    paid_by: 'Banco Popular',
+    recorded_by: 'Sully Chieza'
+  }
+]);
+assert.equal(auditoriaReciente.paidBy, 'Banco Popular', 'pagador del pago reciente');
+assert.equal(auditoriaReciente.recordedBy, 'Sully Chieza', 'registrador del pago reciente');
+assert.equal(auditoriaReciente.paymentDate, '2026-11-28', 'fecha del pago reciente');
+assert.equal(latestPaymentAudit([]).paymentDate, '', 'sin pagos: fecha vacía');
 
 assert.deepEqual(
   resolveRecordedByOrError(
@@ -70,10 +93,21 @@ assert.deepEqual(
   { ok: true, recordedBy: 'Sully Chieza' },
   'resolución correcta de usuario'
 );
-assert.deepEqual(
-  resolveRecordedByOrError({}, [], { message: 'RLS denegado' }),
-  { ok: false, error: 'No se pudo resolver el usuario que registra el pago' },
-  'error de consulta de usuario'
-);
+const warnOriginal = console.warn;
+console.warn = () => {};
+try {
+  assert.deepEqual(
+    resolveRecordedByOrError({ userId: 'user_1', email: 'sully@mail.com' }, [], { message: 'RLS denegado' }),
+    { ok: true, recordedBy: 'sully@mail.com' },
+    'error de consulta de usuario usa x-user-email'
+  );
+  assert.deepEqual(
+    resolveRecordedByOrError({}, [], { message: 'RLS denegado' }),
+    { ok: true, recordedBy: 'system' },
+    'error de consulta sin identidad usa system'
+  );
+} finally {
+  console.warn = warnOriginal;
+}
 
 console.log('supplier payment audit OK');

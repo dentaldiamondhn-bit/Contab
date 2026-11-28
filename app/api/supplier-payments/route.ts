@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { paidByRequerido, resolveRecordedByOrError } from '../../../lib/supplier-payment-audit';
+import { payableForPurchasePayment } from '../../../lib/supplier-payment-payable';
+import { recomputePurchase } from '../../../lib/purchase-db';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -114,32 +116,49 @@ export async function POST(request: Request) {
       usuariosError = errorUsuarios;
     }
 
-    const resolution = resolveRecordedByOrError(
+    const recordedBy = resolveRecordedByOrError(
       { userId, email: userEmail },
       usuarios,
       usuariosError
-    );
-    if ('error' in resolution) {
-      return NextResponse.json({ error: resolution.error }, { status: 500 });
-    }
-    const recordedBy = resolution.recordedBy;
+    ).recordedBy;
 
-    // 1. Obtener la cuenta por pagar actual
-    const { data: payable, error: fetchError } = await supabase
-      .from('cuentas_por_pagar')
-      .select('*')
-      .eq('purchase_id', purchase_id)
+    const { data: purchase, error: fetchError } = await supabase
+      .from('Purchase')
+      .select('id,company_id,tenant_id,total_amount,notes,status')
+      .eq('id', purchase_id)
       .eq('company_id', company_id)
       .maybeSingle();
 
-    if (fetchError || !payable) {
+    if (fetchError) {
+      return NextResponse.json({ error: fetchError.message }, { status: 500 });
+    }
+
+    if (!purchase) {
       return NextResponse.json(
         { error: 'Cuenta por pagar no encontrada' },
         { status: 404 }
       );
     }
 
-    const currentBalance = payable.balance_due || 0;
+    const { data: pagosPrevios, error: pagosPreviosError } = await supabase
+      .from('supplier_payments')
+      .select('purchase_id,company_id,tenant_id,amount')
+      .eq('purchase_id', purchase_id)
+      .eq('company_id', company_id);
+
+    if (pagosPreviosError) {
+      return NextResponse.json({ error: pagosPreviosError.message }, { status: 500 });
+    }
+
+    const payable = payableForPurchasePayment(purchase, pagosPrevios || []);
+    if (!payable) {
+      return NextResponse.json(
+        { error: 'Cuenta por pagar no encontrada' },
+        { status: 404 }
+      );
+    }
+
+    const currentBalance = payable.balanceDue;
     if (amount > currentBalance) {
       return NextResponse.json(
         { error: 'El monto excede el saldo pendiente' },
@@ -147,54 +166,52 @@ export async function POST(request: Request) {
       );
     }
 
-    const newAmountPaid = (payable.amount_paid || 0) + amount;
+    const newAmountPaid = payable.amountPaid + amount;
     const newBalanceDue = Math.max(0, currentBalance - amount);
 
-    let newStatus = payable.status || 'pending';
+    let newStatus = 'pending';
     if (newBalanceDue <= 0) {
       newStatus = 'completed';
     } else if (newAmountPaid > 0) {
       newStatus = 'partial';
     }
 
-    // 2. Crear el registro de pago
-    const { data: newPayment, error: paymentError } = await supabase
+    const paymentInsert = {
+      supplier_id,
+      purchase_id,
+      company_id,
+      tenant_id,
+      payment_date,
+      amount,
+      payment_method,
+      reference_number: reference_number || null,
+      paid_by: paidBy,
+      recorded_by: recordedBy,
+      created_at: new Date().toISOString(),
+    };
+
+    let paymentResult = await supabase
       .from('supplier_payments')
-      .insert({
-        supplier_id,
-        purchase_id,
-        company_id,
-        tenant_id,
-        payment_date,
-        amount,
-        payment_method,
-        reference_number: reference_number || null,
-        paid_by: paidBy,
-        recorded_by: recordedBy,
-        created_at: new Date().toISOString(),
-      })
+      .insert(paymentInsert)
       .select()
       .single();
 
-    if (paymentError) {
-      return NextResponse.json({ error: paymentError.message }, { status: 500 });
+    if (paymentResult.error && /paid_by|recorded_by/i.test(paymentResult.error.message)) {
+      const legacyInsert: Record<string, any> = { ...paymentInsert };
+      delete legacyInsert.paid_by;
+      delete legacyInsert.recorded_by;
+      paymentResult = await supabase
+        .from('supplier_payments')
+        .insert(legacyInsert)
+        .select()
+        .single();
     }
 
-    // 3. Actualizar la cuenta por pagar
-    const { error: updateError } = await supabase
-      .from('cuentas_por_pagar')
-      .update({
-        amount_paid: newAmountPaid,
-        balance_due: newBalanceDue,
-        status: newStatus,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('purchase_id', purchase_id)
-      .eq('company_id', company_id);
-
-    if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+    if (paymentResult.error) {
+      return NextResponse.json({ error: paymentResult.error.message }, { status: 500 });
     }
+
+    const newPayment = paymentResult.data;
 
     // 4. Registrar asiento contable (JournalEntry)
     const journalEntry = {
@@ -252,13 +269,32 @@ export async function POST(request: Request) {
       console.error('Error creating transaction:', txError.message);
     }
 
+    let updatedPurchase;
+    try {
+      updatedPurchase = await recomputePurchase(
+        supabase,
+        { tenantId: tenant_id, companyId: company_id },
+        purchase_id
+      );
+    } catch (recomputeError) {
+      console.error('Error recomputing purchase after payment:', recomputeError);
+      const message = recomputeError instanceof Error ? recomputeError.message : 'No se pudo actualizar la compra';
+      return NextResponse.json({ error: message }, { status: 500 });
+    }
+
     return NextResponse.json({
       ...newPayment,
-      purchase_updated: {
-        amount_paid: newAmountPaid,
-        balance_due: newBalanceDue,
-        status: newStatus,
-      },
+      purchase_updated: updatedPurchase
+        ? {
+            amount_paid: updatedPurchase.amount_paid,
+            balance_due: updatedPurchase.balance_due,
+            status: updatedPurchase.status,
+          }
+        : {
+            amount_paid: newAmountPaid,
+            balance_due: newBalanceDue,
+            status: newStatus,
+          },
     }, { status: 201 });
   } catch (error) {
     console.error('Error creating payment:', error);

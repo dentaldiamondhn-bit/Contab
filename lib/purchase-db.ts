@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ErrorDeEmpresa } from '@/lib/tenant-resolver';
+import { latestPaymentAudit } from './supplier-payment-audit';
 
 /**
  * La empresa, YA VALIDADA por `contextoDeEmpresa`. Es la MISMA forma que devuelve
@@ -250,7 +251,7 @@ export function purchaseRecomputeDe(paid: number, total: number, isCredit: boole
   else if (paid > 0) status = 'PARTIAL';
   else if (isCredit) status = 'PENDING';
   else status = 'PARTIAL';
-  return { status, updated_at: ahora || new Date().toISOString() };
+  return { status, amount_paid: paid, balance_due: balance, updated_at: ahora || new Date().toISOString() };
 }
 
 export function transformPurchase(p: any): any {
@@ -322,6 +323,22 @@ export function transformPurchase(p: any): any {
   };
 }
 
+export function attachPaymentAudit(purchases: any[], payments: any[]): any[] {
+  const pagosPorCompra = new Map<string, any[]>();
+  for (const pago of payments || []) {
+    const purchaseId = pago?.purchase_id;
+    if (typeof purchaseId !== 'string' || !purchaseId) continue;
+    const actuales = pagosPorCompra.get(purchaseId) || [];
+    actuales.push(pago);
+    pagosPorCompra.set(purchaseId, actuales);
+  }
+
+  return (purchases || []).map((purchase: any) => ({
+    ...purchase,
+    paymentAudit: latestPaymentAudit(pagosPorCompra.get(purchase?.id) || []),
+  }));
+}
+
 export async function fetchPurchases(supabase: SupabaseClient, empresa: EmpresaCompra, filters: PurchaseFilters) {
   let query = supabase
     .from('Purchase')
@@ -347,7 +364,24 @@ export async function fetchPurchases(supabase: SupabaseClient, empresa: EmpresaC
     );
   }
 
-  return { data: rows, error: null };
+  const { data: pagos, error: pagosError } = await supabase
+    .from('supplier_payments')
+    .select('purchase_id,payment_date,created_at,paid_by,recorded_by')
+    .eq('company_id', empresa.companyId);
+
+  let payments: any[] = pagos || [];
+  if (pagosError && /paid_by|recorded_by/i.test(pagosError.message)) {
+    const { data: pagosLegacy, error: pagosLegacyError } = await supabase
+      .from('supplier_payments')
+      .select('purchase_id,payment_date,created_at')
+      .eq('company_id', empresa.companyId);
+    if (pagosLegacyError) return { data: null, error: pagosLegacyError };
+    payments = pagosLegacy || [];
+  } else if (pagosError) {
+    return { data: null, error: pagosError };
+  }
+
+  return { data: attachPaymentAudit(rows, payments), error: null };
 }
 
 export async function createPurchase(supabase: SupabaseClient, empresa: EmpresaCompra, body: any) {
@@ -612,7 +646,7 @@ export async function deletePurchase(supabase: SupabaseClient, empresa: EmpresaC
     .eq('purchase_order_id', id)
     .eq('company_id', empresa.companyId);
   await supabase
-    .from('SupplierPayment')
+    .from('supplier_payments')
     .delete()
     .eq('purchase_id', id)
     .eq('company_id', empresa.companyId);
@@ -631,11 +665,15 @@ export async function recomputePurchase(
   purchaseId: string,
   overrides?: { isCredit?: boolean; total?: number }
 ) {
-  const { data: payments } = await supabase
-    .from('SupplierPayment')
+  const { data: payments, error: paymentsError } = await supabase
+    .from('supplier_payments')
     .select('amount')
     .eq('purchase_id', purchaseId)
     .eq('company_id', empresa.companyId);
+
+  if (paymentsError) {
+    throw new Error(paymentsError.message || 'No se pudieron consultar los pagos de la compra');
+  }
 
   const paymentsRows = payments || [];
   const hasPayments = paymentsRows.length > 0;
@@ -662,18 +700,22 @@ export async function recomputePurchase(
 
   const total = overrides?.total ?? (Number(purchase.total_amount) || 0);
   const paid = hasPayments
-    ? paymentsRows.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    ? paymentsRows.reduce((sum, p) => sum + (Number(p.amount) || 0), 0) / 100
     : purchase.status === 'PAID'
       ? total
       : 0;
   const isCredit =
     overrides?.isCredit ?? (notas.is_credit !== undefined ? !!notas.is_credit : purchase.status !== 'PAID');
 
-  await supabase
+  const { error: updateError } = await supabase
     .from('Purchase')
     .update(purchaseRecomputeDe(paid, total, isCredit))
     .eq('id', purchaseId)
     .eq('company_id', empresa.companyId);
+
+  if (updateError) {
+    throw new Error(updateError.message || 'No se pudo actualizar el estado de la compra');
+  }
 
   const { data: updated } = await supabase
     .from('Purchase')

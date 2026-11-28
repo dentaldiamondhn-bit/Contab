@@ -1416,6 +1416,23 @@ export default function PurchasesPage() {
                 </div>
               </div>
 
+              <div className="space-y-1 text-sm">
+                <div>
+                  <Label className="text-gray-500">Fecha de pago</Label>
+                  <span className="ml-2">
+                    {formatDateForDisplay(previewFactura.paymentDate)}
+                  </span>
+                </div>
+                <div>
+                  <Label className="text-gray-500">Pagado por</Label>
+                  <span className="ml-2">{previewFactura.paidBy || '-'}</span>
+                </div>
+                <div>
+                  <Label className="text-gray-500">Registrado por</Label>
+                  <span className="ml-2">{previewFactura.recordedBy || '-'}</span>
+                </div>
+              </div>
+
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 text-left">

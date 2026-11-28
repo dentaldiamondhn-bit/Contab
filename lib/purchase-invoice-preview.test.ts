@@ -63,4 +63,27 @@ assert.equal(sinItems.items[0].subtotal, 43);
 assert.equal(sinItems.items[0].taxAmount, 7);
 assert.equal(sinItems.items[0].total, 50);
 
+const conAuditoria = buildPurchaseInvoicePreview({
+  invoice_number: 'F-4',
+  supplier_name: 'Proveedor con auditoría',
+  total: 10,
+  paymentAudit: {
+    paymentDate: '2026-11-28',
+    paidBy: 'Banco Popular',
+    recordedBy: 'Sully Chieza',
+  },
+}) as any;
+assert.equal(conAuditoria.paymentDate, '2026-11-28');
+assert.equal(conAuditoria.paidBy, 'Banco Popular');
+assert.equal(conAuditoria.recordedBy, 'Sully Chieza');
+
+const sinAuditoria = buildPurchaseInvoicePreview({
+  invoice_number: 'F-5',
+  supplier_name: 'Proveedor sin auditoría',
+  total: 10,
+}) as any;
+assert.equal(sinAuditoria.paymentDate, '');
+assert.equal(sinAuditoria.paidBy, '');
+assert.equal(sinAuditoria.recordedBy, '');
+
 console.log('purchase invoice preview OK');

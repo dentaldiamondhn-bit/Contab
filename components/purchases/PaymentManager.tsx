@@ -16,6 +16,8 @@ interface Payment {
   purchase_id: string;
   amount: number;
   payment_date: string;
+  paid_by?: string | null;
+  recorded_by?: string | null;
   payment_method: string;
   reference?: string;
   notes?: string;
@@ -57,7 +59,8 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
     amount: '',
     payment_method: '',
     reference: '',
-    notes: '',
+    payment_date: new Date().toISOString().split('T')[0],
+    paid_by: '',
   });
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
 
@@ -92,7 +95,7 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!formData.amount || !formData.payment_method) {
+    if (!formData.amount || !formData.payment_method || !formData.paid_by.trim()) {
       alert('Por favor complete todos los campos requeridos');
       return;
     }
@@ -112,7 +115,8 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
           amount: parseFloat(formData.amount),
           payment_method: formData.payment_method,
           reference: formData.reference || null,
-          notes: formData.notes || null,
+          payment_date: formData.payment_date,
+          paid_by: formData.paid_by,
         }),
       });
 
@@ -120,7 +124,13 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
         alert(editingPayment ? 'Pago actualizado exitosamente' : 'Pago registrado exitosamente');
         setShowPaymentForm(false);
         setEditingPayment(null);
-        setFormData({ amount: '', payment_method: '', reference: '', notes: '' });
+        setFormData({
+          amount: '',
+          payment_method: '',
+          reference: '',
+          payment_date: new Date().toISOString().split('T')[0],
+          paid_by: '',
+        });
         loadPayments();
         onPaymentUpdate();
       } else {
@@ -138,7 +148,8 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
       amount: payment.amount.toString(),
       payment_method: payment.payment_method,
       reference: payment.reference || '',
-      notes: payment.notes || '',
+      payment_date: payment.payment_date || new Date().toISOString().split('T')[0],
+      paid_by: payment.paid_by || '',
     });
     setShowPaymentForm(true);
   };
@@ -233,7 +244,7 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
                         type="number"
                         step="0.01"
                         min="0"
-                        max={remainingBalance}
+                        max={editingPayment ? undefined : remainingBalance}
                         value={formData.amount}
                         onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                         placeholder="0.00"
@@ -265,14 +276,27 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
                       placeholder="# de transacción, número de cheque, etc."
                     />
                   </div>
-                  <div>
-                    <Label htmlFor="notes">Notas</Label>
-                    <Input
-                      id="notes"
-                      value={formData.notes}
-                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                      placeholder="Notas adicionales"
-                    />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="payment_date">Fecha de pago</Label>
+                      <Input
+                        id="payment_date"
+                        type="date"
+                        value={formData.payment_date}
+                        onChange={(e) => setFormData({ ...formData, payment_date: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="paid_by">Pagado por *</Label>
+                      <Input
+                        id="paid_by"
+                        value={formData.paid_by}
+                        onChange={(e) => setFormData({ ...formData, paid_by: e.target.value })}
+                        placeholder="Nombre de quien realizó el pago"
+                        required
+                      />
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     <Button type="submit">
@@ -284,7 +308,13 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
                       onClick={() => {
                         setShowPaymentForm(false);
                         setEditingPayment(null);
-                        setFormData({ amount: '', payment_method: '', reference: '', notes: '' });
+                        setFormData({
+                          amount: '',
+                          payment_method: '',
+                          reference: '',
+                          payment_date: new Date().toISOString().split('T')[0],
+                          paid_by: '',
+                        });
                       }}
                     >
                       Cancelar
@@ -326,9 +356,16 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
                           </Badge>
                         </div>
                         <div className="text-sm text-gray-500">
-                          {new Date(payment.payment_date).toLocaleDateString()}
+                          {formatDateForDisplay(payment.payment_date)}
                           {payment.reference && ` - Ref: ${payment.reference}`}
                         </div>
+                        {(payment.paid_by || payment.recorded_by) && (
+                          <div className="text-xs text-gray-500 mt-1">
+                            {payment.paid_by && `Pagado por: ${payment.paid_by}`}
+                            {payment.paid_by && payment.recorded_by && ' · '}
+                            {payment.recorded_by && `Registrado por: ${payment.recorded_by}`}
+                          </div>
+                        )}
                         {payment.notes && (
                           <div className="text-sm text-gray-600 mt-1">{payment.notes}</div>
                         )}
