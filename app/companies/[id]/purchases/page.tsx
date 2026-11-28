@@ -1143,7 +1143,7 @@ export default function PurchasesPage() {
                     <tr>
                       <th className="text-left p-2">Descripción</th>
                       <th className="text-center p-2">Cant. Paquetes</th>
-                      <th className="text-right p-2">Costo Total</th>
+                      <th className="text-center p-2">Cant. x Paquete</th>
                       <th className="text-right p-2">P.Unit</th>
                       <th className="text-right p-2">Desc.</th>
                       <th className="text-right p-2">Subtotal</th>
@@ -1173,13 +1173,7 @@ export default function PurchasesPage() {
                             )}
                           </td>
                           <td className="p-2 text-center">{item.quantity}</td>
-                          <td className="p-2 text-right">
-                            {formatCurrency(
-                              (item.quantity || 0) *
-                                (item.units_per_package || 1) *
-                                (item.unit_price || 0)
-                            )}
-                          </td>
+                          <td className="p-2 text-center">{item.units_per_package || 1}</td>
                           <td className="p-2 text-right">{formatCurrency(item.unit_price)}</td>
                           <td className="p-2 text-right">{item.discount_percentage}%</td>
                           <td className="p-2 text-right">{formatCurrency(item.subtotal)}</td>
