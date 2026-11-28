@@ -67,6 +67,11 @@ export function exigirEmpresa(contexto: { tenantId: string | null; companyId: st
  * venga de la empresa en vez de dar 400: un proveedor que el cliente aun no ha
  * guardado no es un error suyo, y el filtro de UI ya solo ofrece los propios.
  */
+function columnaEmpresaDe(tabla: string): string {
+  if (tabla === 'Supplier') return 'companyId';
+  return 'company_id';
+}
+
 async function exigirPertenencia(
   supabase: SupabaseClient,
   empresa: EmpresaCompra,
@@ -80,7 +85,7 @@ async function exigirPertenencia(
   const { data } = await supabase
     .from(tabla)
     .select('id')
-    .eq('company_id', empresa.companyId)
+    .eq(columnaEmpresaDe(tabla), empresa.companyId)
     .in('id', unicos);
 
   for (const fila of data || []) propios.add(String(fila.id));
@@ -129,19 +134,169 @@ async function exigirPertenenciaEstricta(
   return propios;
 }
 
+export function purchaseInsertDe(
+  body: any,
+  empresa: EmpresaCompra,
+  opciones: { total: number; isCredit: boolean; ahora?: string }
+) {
+  const ahora = opciones.ahora || new Date().toISOString();
+  const fecha = body.invoice_date || ahora.split('T')[0];
+  return {
+    supplier_id: body.supplier_id || null,
+    supplier_name: body.supplier_name || '',
+    invoice_number: body.invoice_number,
+    invoice_date: fecha,
+    purchase_date: fecha,
+    net_amount: Math.round(Number(body.subtotal) || 0),
+    tax_amount: Math.round(Number(body.tax_amount) || 0),
+    total_amount: Math.round(Number(opciones.total) || 0),
+    status: opciones.isCredit ? 'PENDING' : 'PAID',
+    due_date: opciones.isCredit ? body.due_date || null : null,
+    notes: JSON.stringify({
+      cai: body.cai || null,
+      tax_rate: body.tax_rate ?? 15,
+      purchase_type: body.purchase_type || 'expense',
+      expense_category: body.expense_category || null,
+      document_url: body.document_url || null,
+      is_credit: !!opciones.isCredit,
+    }),
+    tenant_id: empresa.tenantId,
+    company_id: empresa.companyId,
+    created_at: ahora,
+    updated_at: ahora,
+  };
+}
+
+export function purchaseItemInsertDe(
+  item: any,
+  purchaseId: string,
+  empresa: EmpresaCompra,
+  opciones: { taxRate: number; ahora?: string }
+) {
+  const ahora = opciones.ahora || new Date().toISOString();
+  return {
+    purchase_order_id: purchaseId,
+    product_id: item.product_id || null,
+    product_code: item.product_code || null,
+    product_name: item.product_name || item.description || '',
+    description: item.description || null,
+    quantity: Number(item.quantity) || 0,
+    unit_price: Math.round(Number(item.unit_price) || 0),
+    discount_percent: Number(item.discount_percentage) || 0,
+    discount_amount: Math.round(Number(item.discount_amount) || 0),
+    subtotal: Math.round(Number(item.subtotal) || 0),
+    tax_rate: Number(item.tax_rate ?? opciones.taxRate) || 0,
+    tax_amount: Math.round(Number(item.tax_amount) || 0),
+    total: Math.round(Number(item.total) || 0),
+    unit: item.unit || 'Unidad',
+    unit_factor: Number(item.package_quantity) || 1,
+    tenant_id: empresa.tenantId,
+    company_id: empresa.companyId,
+    created_at: ahora,
+  };
+}
+
+export function purchaseUpdateDe(body: any, notasPrevias: any, opciones: { ahora?: string } = {}) {
+  const ahora = opciones.ahora || new Date().toISOString();
+  const updates: any = {};
+  const campos: Record<string, string> = {
+    supplier_id: 'supplier_id',
+    invoice_number: 'invoice_number',
+    invoice_date: 'invoice_date',
+    due_date: 'due_date',
+  };
+  for (const [entrada, columna] of Object.entries(campos)) {
+    if (body[entrada] !== undefined) updates[columna] = body[entrada];
+  }
+  if (body.subtotal !== undefined) updates.net_amount = Math.round(Number(body.subtotal) || 0);
+  if (body.tax_amount !== undefined) updates.tax_amount = Math.round(Number(body.tax_amount) || 0);
+  if (body.total !== undefined) updates.total_amount = Math.round(Number(body.total) || 0);
+
+  let previas: any = notasPrevias;
+  if (typeof previas === 'string') {
+    try {
+      previas = JSON.parse(previas);
+    } catch {
+      previas = {};
+    }
+  }
+  previas = previas && typeof previas === 'object' ? previas : {};
+
+  const notas: any = {
+    cai: body.cai !== undefined ? body.cai : previas.cai ?? null,
+    tax_rate: body.tax_rate !== undefined ? body.tax_rate : previas.tax_rate ?? 0,
+    purchase_type: body.purchase_type !== undefined ? body.purchase_type : previas.purchase_type ?? 'expense',
+    expense_category: body.expense_category !== undefined ? body.expense_category : previas.expense_category ?? null,
+    document_url: body.document_url !== undefined ? body.document_url : previas.document_url ?? null,
+    is_credit: body.is_credit !== undefined ? !!body.is_credit : !!previas.is_credit,
+  };
+  for (const [clave, valor] of Object.entries(previas)) {
+    if (!(clave in notas)) notas[clave] = valor;
+  }
+
+  updates.notes = JSON.stringify(notas);
+  if (body.is_credit !== undefined) {
+    updates.status = body.is_credit ? 'PENDING' : 'PAID';
+    updates.due_date = body.is_credit ? body.due_date || null : null;
+  }
+  updates.updated_at = ahora;
+  return updates;
+}
+
+export function purchaseRecomputeDe(paid: number, total: number, isCredit: boolean, ahora?: string) {
+  const balance = Math.max(total - paid, 0);
+  let status: string;
+  if (balance <= 0) status = 'PAID';
+  else if (paid > 0) status = 'PARTIAL';
+  else if (isCredit) status = 'PENDING';
+  else status = 'PARTIAL';
+  return { status, updated_at: ahora || new Date().toISOString() };
+}
+
 export function transformPurchase(p: any): any {
   const supplier = Array.isArray(p.Supplier) ? p.Supplier[0] : p.Supplier;
   const rows = Array.isArray(p.items) ? p.items : Array.isArray(p.PurchaseItem) ? p.PurchaseItem : [];
-  const items = rows.map((i: any) => ({ ...i }));
+  const items = rows.map((i: any) => ({
+    ...i,
+    discount_percentage: i.discount_percentage ?? i.discount_percent ?? 0,
+    package_quantity: i.package_quantity ?? i.unit_factor ?? 1,
+  }));
 
-  const total = Number(p.total) || 0;
-  const amountPaid = p.amount_paid === null || p.amount_paid === undefined ? 0 : Number(p.amount_paid);
-  const balanceDue = p.balance_due === null || p.balance_due === undefined ? total - amountPaid : Number(p.balance_due);
+  let notas: any = {};
+  if (p.notes) {
+    if (typeof p.notes === 'string') {
+      try {
+        notas = JSON.parse(p.notes);
+      } catch {
+        notas = {};
+      }
+    } else {
+      notas = p.notes;
+    }
+  }
+
+  const total = Number(p.total_amount ?? p.total ?? 0) || 0;
+  const subtotal = Number(p.net_amount ?? p.subtotal ?? 0) || 0;
+  const taxAmount = Number(p.tax_amount) || 0;
+  const taxRate = Number(
+    notas.tax_rate ?? p.tax_rate ?? (subtotal > 0 ? (taxAmount / subtotal) * 100 : 0)
+  );
 
   let status = p.status || '';
   if (status === 'completed' || status === 'paid') status = 'PAID';
   else if (status === 'partial') status = 'PARTIAL';
   else if (status === 'pending') status = 'PENDING';
+
+  const amountPaid =
+    p.amount_paid === null || p.amount_paid === undefined
+      ? status === 'PAID'
+        ? total
+        : 0
+      : Number(p.amount_paid);
+  const balanceDue =
+    p.balance_due === null || p.balance_due === undefined
+      ? Math.max(total - amountPaid, 0)
+      : Number(p.balance_due);
 
   if (!['PENDING', 'PARTIAL', 'PAID', 'CANCELLED'].includes(status)) {
     status = balanceDue <= 0 ? 'PAID' : amountPaid > 0 ? 'PARTIAL' : 'PENDING';
@@ -151,9 +306,14 @@ export function transformPurchase(p: any): any {
 
   return {
     ...rest,
+    ...notas,
     status,
+    subtotal,
+    tax_rate: taxRate,
+    total,
     amount_paid: amountPaid,
     balance_due: balanceDue,
+    is_credit: notas.is_credit !== undefined ? !!notas.is_credit : status !== 'PAID',
     supplier,
     supplier_id: supplier?.id || p.supplier_id,
     supplier_name: supplier?.name || p.supplier_name || '',
@@ -220,55 +380,28 @@ export async function createPurchase(supabase: SupabaseClient, empresa: EmpresaC
   );
   const productIdDe = (item: any): string | null => idValidoDe(productosValidos, item.product_id);
 
+  const ahora = new Date().toISOString();
   const { data: purchase, error: purchaseError } = await supabase
     .from('Purchase')
-    .insert({
-      supplier_id:
-        body.supplier_id && proveedoresValidos.has(String(body.supplier_id)) ? body.supplier_id : null,
-      invoice_number: body.invoice_number,
-      cai: body.cai || null,
-      invoice_date: body.invoice_date || new Date().toISOString().split('T')[0],
-      subtotal: Math.round(Number(body.subtotal) || 0),
-      tax_rate: body.tax_rate ?? 15.0,
-      tax_amount: Math.round(Number(body.tax_amount) || 0),
-      total,
-      purchase_type: body.purchase_type || 'expense',
-      expense_category: body.expense_category || null,
-      document_url: body.document_url || null,
-      is_credit: isCredit,
-      due_date: isCredit ? body.due_date || null : null,
-      status: isCredit ? 'PENDING' : 'PAID',
-      amount_paid: isCredit ? 0 : total,
-      balance_due: isCredit ? total : 0,
-      tenant_id: tenantId,
-      company_id: companyId,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
+    .insert(
+      purchaseInsertDe(body, empresa, {
+        total,
+        isCredit,
+        ahora,
+      })
+    )
     .select()
     .single();
 
   if (purchaseError) return { data: null, error: purchaseError };
 
   if (items.length > 0) {
-    const purchaseItems = items.map((item: any) => ({
-      purchase_id: purchase.id,
-      product_id: productIdDe(item),
-      product_code: item.product_code || null,
-      product_name: item.product_name || item.description || '',
-      description: item.description || null,
-      quantity: Number(item.quantity) || 0,
-      unit_price: Math.round(Number(item.unit_price) || 0),
-      discount_percentage: Number(item.discount_percentage) || 0,
-      discount_amount: Math.round(Number(item.discount_amount) || 0),
-      subtotal: Math.round(Number(item.subtotal) || 0),
-      tax_rate: item.tax_rate ?? body.tax_rate ?? 15.0,
-      tax_amount: Math.round(Number(item.tax_amount) || 0),
-      total: Math.round(Number(item.total) || 0),
-      tenant_id: tenantId,
-      company_id: companyId,
-      created_at: new Date().toISOString(),
-    }));
+    const purchaseItems = items.map((item: any) =>
+      purchaseItemInsertDe({ ...item, product_id: productIdDe(item) }, purchase.id, empresa, {
+        taxRate: body.tax_rate ?? 15,
+        ahora,
+      })
+    );
 
     const { error: itemsError } = await supabase.from('PurchaseItem').insert(purchaseItems);
     if (itemsError) {
@@ -340,9 +473,6 @@ export async function createPurchase(supabase: SupabaseClient, empresa: EmpresaC
 
   // Journal entry (best-effort, never blocks the purchase)
   const journalEntryResult = await createPurchaseJournalEntry(supabase, empresa, purchase, items);
-  if (journalEntryResult) {
-    await supabase.from('Purchase').update({ journal_entry_id: journalEntryResult.id }).eq('id', purchase.id);
-  }
 
   return { data: transformPurchase({ ...purchase, items, journal_entry_id: journalEntryResult?.id }), error: null };
 }
@@ -384,7 +514,7 @@ export async function updatePurchase(supabase: SupabaseClient, empresa: EmpresaC
   // supiera el UUID de una compra ajena la podia editar y reescribir sus lineas.
   const { data: actual, error: actualError } = await supabase
     .from('Purchase')
-    .select('id')
+    .select('id, notes')
     .eq('id', id)
     .eq('company_id', empresa.companyId)
     .maybeSingle();
@@ -416,25 +546,11 @@ export async function updatePurchase(supabase: SupabaseClient, empresa: EmpresaC
   );
   const productIdDe = (item: any): string | null => idValidoDe(productosValidos, item.product_id);
 
-  const updates: any = {};
-  const scalarFields = [
-    'supplier_id', 'invoice_number', 'cai', 'invoice_date', 'subtotal', 'tax_rate', 'tax_amount', 'total',
-    'purchase_type', 'expense_category', 'document_url', 'is_credit', 'due_date',
-  ];
-  for (const field of scalarFields) {
-    if (body[field] !== undefined) updates[field] = body[field];
-  }
+  const ahora = new Date().toISOString();
+  const updates = purchaseUpdateDe(body, actual.notes, { ahora });
 
   const isCredit = body.is_credit !== undefined ? !!body.is_credit : undefined;
-  const total = updates.total !== undefined ? Math.round(Number(updates.total)) : undefined;
-
-  if (updates.subtotal !== undefined) updates.subtotal = Math.round(Number(updates.subtotal));
-  if (updates.tax_amount !== undefined) updates.tax_amount = Math.round(Number(updates.tax_amount));
-  if (updates.is_credit !== undefined) updates.is_credit = isCredit;
-  if (isCredit && !updates.due_date) updates.due_date = null;
-
-  // Preserve company/tenant
-  updates.updated_at = new Date().toISOString();
+  const total = body.total !== undefined ? Math.round(Number(body.total)) : undefined;
 
   const { error: updateError } = await supabase
     .from('Purchase')
@@ -448,27 +564,15 @@ export async function updatePurchase(supabase: SupabaseClient, empresa: EmpresaC
     await supabase
       .from('PurchaseItem')
       .delete()
-      .eq('purchase_id', id)
+      .eq('purchase_order_id', id)
       .eq('company_id', empresa.companyId);
 
-    const purchaseItems = itemsNuevos.map((item: any) => ({
-      purchase_id: id,
-      product_id: productIdDe(item),
-      product_code: item.product_code || null,
-      product_name: item.product_name || item.description || '',
-      description: item.description || null,
-      quantity: Number(item.quantity) || 0,
-      unit_price: Math.round(Number(item.unit_price) || 0),
-      discount_percentage: Number(item.discount_percentage) || 0,
-      discount_amount: Math.round(Number(item.discount_amount) || 0),
-      subtotal: Math.round(Number(item.subtotal) || 0),
-      tax_rate: item.tax_rate ?? updates.tax_rate ?? 15.0,
-      tax_amount: Math.round(Number(item.tax_amount) || 0),
-      total: Math.round(Number(item.total) || 0),
-      tenant_id: empresa.tenantId,
-      company_id: empresa.companyId,
-      created_at: new Date().toISOString(),
-    }));
+    const purchaseItems = itemsNuevos.map((item: any) =>
+      purchaseItemInsertDe({ ...item, product_id: productIdDe(item) }, id, empresa, {
+        taxRate: body.tax_rate ?? 15,
+        ahora,
+      })
+    );
 
     if (purchaseItems.length > 0) {
       await supabase.from('PurchaseItem').insert(purchaseItems);
@@ -505,7 +609,7 @@ export async function deletePurchase(supabase: SupabaseClient, empresa: EmpresaC
   await supabase
     .from('PurchaseItem')
     .delete()
-    .eq('purchase_id', id)
+    .eq('purchase_order_id', id)
     .eq('company_id', empresa.companyId);
   await supabase
     .from('SupplierPayment')
@@ -537,39 +641,37 @@ export async function recomputePurchase(
   const hasPayments = paymentsRows.length > 0;
   const { data: purchase } = await supabase
     .from('Purchase')
-    .select('total, is_credit, amount_paid')
+    .select('total_amount, notes, status')
     .eq('id', purchaseId)
     .eq('company_id', empresa.companyId)
     .single();
   if (!purchase) return null;
 
+  let notas: any = {};
+  if (purchase.notes) {
+    if (typeof purchase.notes === 'string') {
+      try {
+        notas = JSON.parse(purchase.notes);
+      } catch {
+        notas = {};
+      }
+    } else {
+      notas = purchase.notes;
+    }
+  }
+
+  const total = overrides?.total ?? (Number(purchase.total_amount) || 0);
   const paid = hasPayments
     ? paymentsRows.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-    : Number(purchase.amount_paid) || 0;
-
-  const total = overrides?.total ?? (Number(purchase.total) || 0);
-  const isCredit = overrides?.isCredit ?? !!purchase.is_credit;
-  const balance = Math.max(total - paid, 0);
-
-  let status: string;
-  if (balance <= 0) {
-    status = 'PAID';
-  } else if (paid > 0) {
-    status = 'PARTIAL';
-  } else if (isCredit) {
-    status = 'PENDING';
-  } else {
-    status = 'PARTIAL';
-  }
+    : purchase.status === 'PAID'
+      ? total
+      : 0;
+  const isCredit =
+    overrides?.isCredit ?? (notas.is_credit !== undefined ? !!notas.is_credit : purchase.status !== 'PAID');
 
   await supabase
     .from('Purchase')
-    .update({
-      amount_paid: paid,
-      balance_due: balance,
-      status,
-      updated_at: new Date().toISOString(),
-    })
+    .update(purchaseRecomputeDe(paid, total, isCredit))
     .eq('id', purchaseId)
     .eq('company_id', empresa.companyId);
 

@@ -1043,6 +1043,7 @@ CREATE TABLE IF NOT EXISTS "Supplier" (
   email           TEXT,
   phone           TEXT,
   address         TEXT,
+  cai             TEXT,
   creditLimit     BIGINT DEFAULT 0,
   credit_limit    BIGINT DEFAULT 0,
   currentBalance  BIGINT DEFAULT 0,
@@ -1429,6 +1430,26 @@ DROP POLICY IF EXISTS "Allow all for service_role on Customer" ON "Customer";
 CREATE POLICY "Allow all for service_role on Customer" ON "Customer" FOR ALL USING (auth.role() = 'service_role');
 GRANT ALL ON "Customer" TO service_role;
 GRANT SELECT ON "Customer" TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.supplier_payments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id text,
+  purchase_id text,
+  company_id text,
+  tenant_id text,
+  payment_date timestamptz,
+  amount numeric DEFAULT 0,
+  payment_method text DEFAULT 'transfer',
+  reference_number text,
+  created_at timestamptz DEFAULT now()
+);
+ALTER TABLE public.supplier_payments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all for service_role on supplier_payments" ON public.supplier_payments;
+CREATE POLICY "Allow all for service_role on supplier_payments" ON public.supplier_payments FOR ALL USING (auth.role() = 'service_role');
+GRANT ALL ON public.supplier_payments TO service_role;
+GRANT SELECT ON public.supplier_payments TO authenticated;
+ALTER TABLE public.supplier_payments ADD COLUMN IF NOT EXISTS paid_by text;
+ALTER TABLE public.supplier_payments ADD COLUMN IF NOT EXISTS recorded_by text;
 
 
 -- ============================================================

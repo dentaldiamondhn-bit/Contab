@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import { applyAuditHeaders } from "./lib/supplier-payment-audit";
 
 const isPublicRoute = createRouteMatcher([
   "/auth/login(.*)",
@@ -73,9 +74,9 @@ export default clerkMiddleware(async (auth, req) => {
   // middleware; llamar al `auth()` importado dentro de este callback no tiene
   // contexto y hacia que Clerk no detectara clerkMiddleware.
   if (userId) {
-    requestHeaders.set("x-user-id", userId);
     requestHeaders.set("x-user-jwt", userId);
   }
+  applyAuditHeaders(requestHeaders, { userId, email: userEmail });
 
   if (typeof metadata.tenantId === "string" && metadata.tenantId) {
     requestHeaders.set("x-tenant-id", metadata.tenantId);

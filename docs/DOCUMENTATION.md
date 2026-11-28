@@ -60,6 +60,15 @@ Contab es un sistema contable completo con soporte multi-tenant que permite a lo
 - **Notas de crédito/débito** fiscales (NC-/ND-)
 - **Reportes SAR** y COF
 
+### 💳 Cuentas por Pagar
+- **Gestión de pagos pendientes** a proveedores por factura
+- **Filtros por estado**: vencido, por vencer (7 días), normal
+- **Búsqueda** por factura, proveedor o RTN
+- **Registro de pagos** con método (transferencia, cheque, efectivo), fecha y referencia
+- **Resumen de totales**: pendiente, vencido, por vencer
+- **Asiento contable automático** al registrar cada pago (debe CxP / haber Banco)
+- **Aislamiento multi-tenant** por `company_id` con RLS en Supabase
+
 ### 📄 Generación de PDFs
 - **Pólizas contables** con formato profesional
 - **Balanza de comprobación** detallada

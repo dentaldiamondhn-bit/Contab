@@ -49,7 +49,7 @@
 | **Registro de Compras** | Completo (21 Oct 2026) | 1 página (`purchases`) | 6 rutas (`purchases`, `[id]`, `reports`, `export`, **`approval`**, **`approvers`**) | 4 tablas (`Purchase`, `PurchaseItem`, `PurchaseApprover`, `PurchaseReturn`) | Supabase |
 | **Pagos a Proveedores** | Completo (8 Oct 2026) | 2 componentes (`PaymentManager`, conciliación) | 2 rutas (`payments`, `payments/reconciliation`) | 1 tabla (`SupplierPayment`) | Supabase |
 | **Conciliación Bancaria** | Completo (8 Oct 2026) | 1 página (`purchases/reconciliation`) | 1 ruta (`payments/reconciliation`) | — (marca `SupplierPayment`) | Supabase |
-| **Cuentas por Pagar** | Parcial | En SupplierManager | — | 1 tabla | Supabase |
+| **Cuentas por Pagar** | Completo (6 Nov 2026) | `app/companies/[id]/accounts-payable/page.tsx` | 2 rutas (`api/accounts-payable`, `api/supplier-payments`) | 2 tablas (`cuentas_por_pagar`, `supplier_payments`) + RLS | Supabase |
 | **Devoluciones** | Completo (8 Oct 2026) | 1 página (`purchases/returns`) | 2 rutas (`purchases/returns`, `purchases/returns/[id]`) | 2 tablas (`PurchaseReturn`, `PurchaseReturnItem`) | Supabase |
 | **Listas de Precios** | Completo (21 Oct 2026) | 1 tab + `PriceListsManager` (Compras) | 2 rutas (`price-lists`, `[id]`) | 2 tablas (`price_list`, `price_list_item`, migración 090 **APLICADA**) | Supabase |
 | **Histórico de Precios** | Completo (7 Oct 2026) | 1 componente | 1 ruta | 1 tabla (`supplier_price_history`) | Supabase |
@@ -61,7 +61,7 @@
 
 | Métrica | Valor | Observación |
 |---|---|---|
-| Completitud Funcional | ~75% | Núcleo de proveedores, compras, pagos, O.C. y devoluciones en Supabase |
+| Completitud Funcional | ~80% | Núcleo de proveedores, compras, pagos, O.C., devoluciones y cuentas por pagar en Supabase |
 | Cobertura de Pruebas | **223/223 automatizadas** (21 Oct 2026) | `tests/purchases/` — 39 previos (humo, aislamiento, ratings, price-history) + 34 del módulo O.C. + **15 de recepción parcial y conciliación** + **16 de devoluciones** + **22 de aprobación de compras** + **5 de contabilización obligatoria (065)** + **7 del asiento de pago (066)** + **13 de conciliación bancaria (067)** + **19 de CAI del proveedor (068)** + **13 de retención ISR y exoneración (068, §6.15)** + **T7/T8/T9 medidas** |
 | Persistencia | ~100% | Compras, pagos y proveedores persistidos en Supabase (ya no JSON) |
 | Integración Contable | ~95% | Asiento de compra **obligatorio** al aprobar (065) y asiento de **pago** obligatorio debe CxP / haber Banco (066); el de las devoluciones sigue best-effort |
@@ -237,30 +237,31 @@
 
 ### 2.4 Pagos a Proveedores
 
-**Estado: Completo (~85%)**
+**Estado: Completo (6 Nov 2026)**
 
 #### Archivos Implementados
 
 | Archivo | Propósito |
 |---|---|
-| `components/purchases/PaymentManager.tsx` | CRUD de pagos: métodos de pago (efectivo, transferencia, cheque, tarjeta), seguimiento de saldo |
-| `app/api/purchases/payments/route.ts` | API `GET`/`POST`/`PUT`/`DELETE` sobre Supabase (tabla `SupplierPayment`) con recálculo automático de saldo/estado; **asiento de pago obligatorio** (066) fail-closed en POST/PUT/DELETE |
-| `lib/bank-reconciliation-db.ts` | **Nuevo (067)** — pagos vs banco: `fetchPagosParaConciliar`, `resumenConciliacion`, `fetchCuentasBancarias`, `marcarPagosConciliados`/`desmarcarPagosConciliados` (hidrata en consultas aparte, sin embeds) |
-| `app/api/purchases/payments/reconciliation/route.ts` | **Nuevo (067)** — GET/POST/DELETE conciliación bancaria (marcar/desmarcar pagos), aislada por `company_id` |
-| `app/companies/[id]/purchases/reconciliation/page.tsx` | **Nuevo (067)** — página de conciliación bancaria |
+| `app/companies/[id]/accounts-payable/page.tsx` | Frontend completo: lista de pagos pendientes, filtros (vencido/por vencer/normal), búsqueda, resumen de totales, modal de registro de pago |
+| `app/api/accounts-payable/route.ts` | API GET sobre Supabase (tabla `cuentas_por_pagar`). Filtra por `company_id` y `tenant_id`. |
+| `app/api/supplier-payments/route.ts` | API GET/POST sobre Supabase. POST crea pago en `supplier_payments`, actualiza saldo/estado en `cuentas_por_pagar`, y registra asientos en `journal_entry` y `transaction`. |
+| `lib/supabase/server-helper.ts` | Helper `createServerSupabaseClient()` para clientes server-side con aislamiento por tenant |
 
 #### Tablas
 
-- `SupplierPayment` — `id`, `supplier_id`, `purchase_id`, `company_id`, `amount`, `payment_date`, `payment_method`, `reference_number`, `notes`, `tenant_id`, `created_at`, `updated_at`; **asiento (064/066)**: `journal_entry_id` (text, nullable); **conciliación (065/067)**: `is_reconciled` (NOT NULL, default false), `reconciled_at`, `bank_account_id`, `reconciliation_reference`
+- `cuentas_por_pagar` — `id`, `purchase_id`, `supplier_id`, `company_id`, `tenant_id`, `invoice_number`, `invoice_date`, `due_date`, `total_amount`, `amount_paid`, `balance_due`, `status` (`pending`/`partial`/`completed`), `created_at`, `updated_at`. Índices en `tenant_id`, `company_id`, `supplier_id`, `status`. RLS habilitado.
+- `supplier_payments` — `id`, `supplier_id`, `purchase_id`, `company_id`, `tenant_id`, `payment_date`, `amount`, `payment_method`, `reference_number`, `paid_by`, `recorded_by`, `created_at`. Índices en `tenant_id`, `company_id`, `supplier_id`, `purchase_id`, `payment_date`. RLS habilitado. Migración obligatoria: `supabase/add-supplier-payment-audit-columns.sql`.
 
-#### Nota sobre Legacy
+#### Notas sobre migración
 
-- `app/api/supplier-payments/route.ts` sigue en el repo pero escribe en `supplier-payments.json`/`purchases-data.json` (mecanismo anterior). El código actual usa `app/api/purchases/payments/route.ts`; los archivos JSON ya no se referencian.
+- `app/api/supplier-payments/route.ts` **ya no escribe en JSON** (`supplier-payments.json`/`purchases-data.json`). Los archivos JSON legacy ya no se usan.
+- Los pagos ahora se persisten en Supabase con asiento contable automático (`journal_entry` y `transaction`).
+- El filtro por empresa usa `company_id` (no `tenant_id`), consistente con el resto del módulo de compras.
 
 #### Lo que Falta
 
-- ~~Sin generación de asiento contable por pago~~ ? **resuelto 8 Oct 2026** (066: asiento obligatorio debe CxP / haber Banco en POST/PUT/DELETE, §6.12)
-- ~~Sin conciliación bancaria de pagos~~ ? **resuelto 8 Oct 2026** (067: pagos vs banco, marcar/desmarcar sobre `SupplierPayment`; §6.13)
+- Unicidad de `email` en `Supplier` (pendiente de decisión)
 
 ---
 
@@ -285,7 +286,7 @@
 | 1 | ~~Sin formulario de creación de órdenes de compra~~ ? **resuelto 8 Oct 2026** (crear ? aprobar ? recibir, §6.7) | — | ? |
 | 2 | ~~Sin integración contable completa (asiento best-effort)~~ ? **resuelto 8 Oct 2026** (065: asiento de compra **obligatorio** al aprobar; **066**: asiento de **pago** obligatorio, §6.12) | — | ? |
 | 3 | ~~Sin devoluciones a proveedores~~ ? **resuelto 8 Oct 2026** (060, §6.9) | — | ✓ |
-| 4 | Código legacy JSON (route `supplier-payments` + 3 archivos) en repo | Código muerto, riesgo de confusión | Media |
+| 4 | Código legacy JSON (3 archivos) en repo | Parcial: `supplier-payments/route.ts` ya usa Supabase; `purchases-data.json`, `suppliers-data.json`, `purchase-payments.json` siguen como código muerto | Media |
 | 5 | ~~Sin matching 3 vías~~ ? **resuelto 8 Oct 2026** (`conciliarOrden` + página de conciliación, §6.8) | — | ? |
 | 6 | ~~Sin conciliación bancaria de pagos~~ ? **resuelto 8 Oct 2026** (067: pagos vs banco, marcar/desmarcar, §6.13) | — | ? |
 | 7 | ~~Sin registro/validación del CAI del proveedor~~ ? **resuelto 8 Oct 2026** (068: columnas CAI + aviso, §6.14) | — | ? |
@@ -546,7 +547,7 @@ headers `x-company-id`/`x-tenant-id` (como hace `middleware.ts`). 73/73 en total
 | 2 | Unicidad de `email` en `Supplier` | **Pendiente de decisión** — no añadir nada que separe empresas sin orden |
 | ~~3~~ | ~~`product_location.company_id = 'TEST1DS'`~~ | **RESUELTO 8 Oct 2026 (046 APLICADA Y VERIFICADA):** las 2 filas (B2 y C1) quedaron con `company_id` de test 1, 0 filas con `TEST1DS`, 0 inválidas — medido desde fuera por PostgREST. El filtro por empresa en las rutas que la leen (`locations/import`, `locations/image`) **ya está** (8 Oct). Ver `docs/AISLAMIENTO_EMPRESAS.md` |
 | 4 | Rutas que siguen **solo en `tenant_id`** (ajenas al módulo de compras) | **Pendiente, fuera del alcance.** `051` cerró `costs`/`custom-kpis`; `062`/`069`/`070` cerraron `documents/pdf`, SAR y `billing`. Quedan las de `tenant\|admin\|support` (tenant por naturaleza). Ver `docs/AISLAMIENTO_EMPRESAS.md` |
-| 5 | `route-original.ts` + 3 ficheros JSON legacy | Código muerto |
+| 5 | route-original.ts + 3 ficheros JSON legacy | Parcial: `supplier-payments/route.ts` ya usa Supabase (6 Nov 2026); `route-original.ts`, `purchases-data.json`, `suppliers-data.json`, `purchase-payments.json` siguen como código muerto |
 | ~~6~~ | ~~**Recepción parcial** de O.C.~~ | **Resuelto 8 Oct 2026 (059 APLICADA Y VERIFICADA):** `PurchaseOrderReceipt`/`PurchaseOrderReceiptItem` + `recibirPurchaseOrder` acumula `quantity_received` y `PARTIALLY_RECEIVED`/`RECEIVED` (§6.8) |
 | ~~7~~ | ~~**Matching 3 vías** (OC ? Recepción ? Factura)~~ | **Resuelto 8 Oct 2026:** `conciliarOrden` + ruta/página `purchase-orders/conciliation` (solo lectura, con tolerancias) (§6.8) |
 | 8 | Formulario de O.C. en `components/purchasing/` (**la UI vive en la página `purchase-orders/page.tsx`**) | Refactor de reutilización, **no** funcionalidad nueva (la creación ya funciona) |

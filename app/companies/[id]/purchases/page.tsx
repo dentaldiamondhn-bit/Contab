@@ -19,6 +19,8 @@ import PaymentManager from '@/components/purchases/PaymentManager';
 import { formatDateForDisplay, formatDateRange, isDateExpired, formatDateForInput } from '@/lib/date-utils';
 import { calculateItemTotals, calculateNewItemTotals } from '@/lib/purchase-totals';
 import { calculatePurchaseSummaryTotals } from '@/lib/purchase-summary-totals';
+import { supplierDisplayName } from '@/lib/purchase-display';
+import { buildPurchaseInvoicePreview } from '@/lib/purchase-invoice-preview';
 interface Supplier {
   id: string;
   rtn: string;
@@ -83,6 +85,7 @@ export default function PurchasesPage() {
   // Modal states
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showViewModal, setShowViewModal] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -562,6 +565,8 @@ export default function PurchasesPage() {
     return `L ${Number(amount).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
+  const previewFactura = selectedPurchase ? buildPurchaseInvoicePreview(selectedPurchase) : null;
+
   return (
     <div className="container mx-auto p-6 space-y-6">
         {/* Header */}
@@ -699,13 +704,13 @@ export default function PurchasesPage() {
                   {purchases
                     .filter(p => 
                       p.invoice_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                      p.supplier?.name?.toLowerCase().includes(searchTerm.toLowerCase())
+                      supplierDisplayName(p).toLowerCase().includes(searchTerm.toLowerCase())
                     )
                     .map((purchase) => (
                     <tr key={purchase.id} className="border-b hover:bg-gray-50">
                       <td className="py-3 px-4 font-medium">{purchase.invoice_number}</td>
                       <td className="py-3 px-4">{new Date(purchase.invoice_date).toLocaleDateString()}</td>
-                      <td className="py-3 px-4">{purchase.supplier?.name}</td>
+                      <td className="py-3 px-4">{supplierDisplayName(purchase)}</td>
                       <td className="py-3 px-4 text-sm font-mono">
                         {purchase.cai ? purchase.cai.substring(0, 15) + '...' : '-'}
                       </td>
@@ -723,7 +728,16 @@ export default function PurchasesPage() {
                         {getPaymentStatusBadge(purchase.status, (purchase as any).balance_due, purchase.total)}
                       </td>
                       <td className="py-3 px-4 text-right relative">
-                        <div className="flex justify-end">
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            title="Previsualizar factura"
+                            onClick={() => { setSelectedPurchase(purchase); setShowPreviewModal(true); }}
+                          >
+                            <FileText className="w-4 h-4" />
+                          </Button>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="outline" size="sm" className="h-8 w-8 p-0">
@@ -734,6 +748,10 @@ export default function PurchasesPage() {
                               <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowViewModal(true); }}>
                                 <Eye className="w-4 h-4 mr-2" />
                                 Ver detalles
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowPreviewModal(true); }}>
+                                <FileText className="w-4 h-4 mr-2" />
+                                Previsualizar factura
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowPaymentModal(true); }}>
                                 <Wallet className="w-4 h-4 mr-2" />
@@ -1347,7 +1365,125 @@ export default function PurchasesPage() {
             <Button variant="outline" onClick={() => setShowViewModal(false)}>
               Cerrar
             </Button>
-            <Button variant="outline">
+            <Button variant="outline" onClick={() => { setShowViewModal(false); setShowPreviewModal(true); }}>
+              <FileText className="w-4 h-4 mr-2" />
+              Previsualizar
+            </Button>
+            <Button variant="outline" onClick={() => window.print()}>
+              <Printer className="w-4 h-4 mr-2" />
+              Imprimir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showPreviewModal} onOpenChange={setShowPreviewModal}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Previsualización de Factura</DialogTitle>
+            <DialogDescription>
+              Vista de la factura construida con los datos registrados de la compra.
+            </DialogDescription>
+          </DialogHeader>
+
+          {previewFactura && (
+            <div className="space-y-4 bg-white text-gray-900">
+              <div className="flex justify-between gap-6 border-b pb-4">
+                <div>
+                  <Label className="text-gray-500">Factura</Label>
+                  <div className="font-medium">{previewFactura.invoiceNumber || 'N/A'}</div>
+                  <div className="text-sm text-gray-600">
+                    {previewFactura.invoiceDate ? new Date(previewFactura.invoiceDate).toLocaleDateString() : '-'}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg font-bold">Factura de compra</div>
+                  <div className="font-medium">{previewFactura.supplierName}</div>
+                  {previewFactura.supplierRtn && (
+                    <div className="text-sm text-gray-600">RTN: {previewFactura.supplierRtn}</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <Label className="text-gray-500">Estado</Label>
+                  <div>{previewFactura.status || '-'}</div>
+                </div>
+                <div>
+                  <Label className="text-gray-500">CAI</Label>
+                  <div className="font-mono break-all">{previewFactura.cai || '-'}</div>
+                </div>
+              </div>
+
+              <div className="border rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-left">
+                    <tr>
+                      <th className="p-2">Descripción</th>
+                      <th className="p-2 text-right">Cant.</th>
+                      <th className="p-2 text-right">P. Unit.</th>
+                      <th className="p-2 text-right">Subtotal</th>
+                      <th className="p-2 text-right">ISV</th>
+                      <th className="p-2 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewFactura.items.length > 0 ? (
+                      previewFactura.items.map((item, index) => (
+                        <tr key={index} className="border-t">
+                          <td className="p-2">{item.description || 'Sin descripción'}</td>
+                          <td className="p-2 text-right">{item.quantity}</td>
+                          <td className="p-2 text-right">{formatCurrency(item.unitPrice)}</td>
+                          <td className="p-2 text-right">{formatCurrency(item.subtotal)}</td>
+                          <td className="p-2 text-right">{formatCurrency(item.taxAmount)}</td>
+                          <td className="p-2 text-right font-medium">{formatCurrency(item.total)}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr className="border-t">
+                        <td colSpan={6} className="p-3 text-center text-gray-500">
+                          No hay artículos registrados
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot className="border-t bg-gray-50">
+                    <tr>
+                      <td colSpan={3} className="p-2 text-right">Subtotal</td>
+                      <td className="p-2 text-right">{formatCurrency(previewFactura.subtotal)}</td>
+                      <td className="p-2 text-right">ISV {previewFactura.taxRate ? `(${previewFactura.taxRate}%)` : ''}</td>
+                      <td className="p-2 text-right">{formatCurrency(previewFactura.taxAmount)}</td>
+                    </tr>
+                    <tr>
+                      <td colSpan={5} className="p-2 text-right font-bold">Total</td>
+                      <td className="p-2 text-right font-bold">{formatCurrency(previewFactura.total)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {previewFactura.documentUrl && (
+                <div className="border-t pt-3">
+                  <Label className="text-gray-500">Documento adjunto</Label>
+                  <a
+                    href={previewFactura.documentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary-700 underline"
+                  >
+                    Abrir archivo original
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPreviewModal(false)}>
+              Cerrar
+            </Button>
+            <Button variant="outline" onClick={() => window.print()}>
               <Printer className="w-4 h-4 mr-2" />
               Imprimir
             </Button>

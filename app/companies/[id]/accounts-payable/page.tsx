@@ -26,6 +26,31 @@ interface AccountPayable {
   supplier_id: string;
   supplier_name: string;
   supplier_rtn: string;
+  paymentAudit?: {
+    paidBy: string;
+    recordedBy: string;
+  };
+  invoicePreview?: {
+    invoiceNumber: string;
+    invoiceDate: string;
+    supplierName: string;
+    supplierRtn: string;
+    cai: string;
+    status: string;
+    documentUrl: string;
+    taxRate: number;
+    items: Array<{
+      description: string;
+      quantity: number;
+      unitPrice: number;
+      subtotal: number;
+      taxAmount: number;
+      total: number;
+    }>;
+    subtotal: number;
+    taxAmount: number;
+    total: number;
+  };
   urgency: 'OVERDUE' | 'DUE_SOON' | 'NORMAL';
   days_overdue: number;
 }
@@ -49,10 +74,12 @@ export default function AccountsPayablePage() {
   const [loading, setLoading] = useState(true);
   
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [selectedPayable, setSelectedPayable] = useState<AccountPayable | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('transfer');
   const [paymentReference, setPaymentReference] = useState('');
+  const [paidBy, setPaidBy] = useState('');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -152,6 +179,8 @@ export default function AccountsPayablePage() {
           amount,
           payment_method: paymentMethod,
           reference_number: paymentReference,
+          paid_by: paidBy,
+          company_id: companyId,
           companyId,
         }),
       });
@@ -162,6 +191,7 @@ export default function AccountsPayablePage() {
         setSelectedPayable(null);
         setPaymentAmount('');
         setPaymentReference('');
+        setPaidBy('');
         loadPayables();
       } else {
         const error = await res.json();
@@ -179,6 +209,7 @@ export default function AccountsPayablePage() {
     setPaymentAmount((payable.balance_due / 100).toFixed(2));
     setPaymentMethod('transfer');
     setPaymentReference('');
+    setPaidBy('');
     setPaymentDate(new Date().toISOString().split('T')[0]);
     setShowPaymentModal(true);
   };
@@ -210,6 +241,10 @@ export default function AccountsPayablePage() {
 
   const formatCurrency = (amount: number) => {
     return `L ${(amount / 100).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const formatPreviewCurrency = (amount: number) => {
+    return `L ${Number(amount).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
   const totalPending = payables.reduce((sum, p) => sum + p.balance_due, 0);
@@ -372,6 +407,12 @@ export default function AccountsPayablePage() {
                       <td className="py-3 px-4">
                         <div className="font-medium">{payable.supplier_name}</div>
                         <div className="text-sm text-gray-500">{payable.supplier_rtn}</div>
+                        {payable.paymentAudit && (payable.paymentAudit.paidBy || payable.paymentAudit.recordedBy) && (
+                          <>
+                            <div className="text-xs text-gray-500">Pagado por: {payable.paymentAudit.paidBy || '-'}</div>
+                            <div className="text-xs text-gray-500">Registrado por: {payable.paymentAudit.recordedBy || '-'}</div>
+                          </>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         {new Date(payable.invoice_date).toLocaleDateString()}
@@ -386,14 +427,27 @@ export default function AccountsPayablePage() {
                         {formatCurrency(payable.balance_due)}
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <Button
-                          size="sm"
-                          onClick={() => openPaymentModal(payable)}
-                          disabled={payable.balance_due <= 0}
-                        >
-                          <DollarSign className="w-4 h-4 mr-1" />
-                          Pagar
-                        </Button>
+                        <div className="flex justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            title="Previsualizar factura"
+                            onClick={() => {
+                              setSelectedPayable(payable);
+                              setShowPreviewModal(true);
+                            }}
+                          >
+                            <FileText className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => openPaymentModal(payable)}
+                            disabled={payable.balance_due <= 0}
+                          >
+                            <DollarSign className="w-4 h-4 mr-1" />
+                            Pagar
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -460,6 +514,15 @@ export default function AccountsPayablePage() {
               </div>
 
               <div className="space-y-2">
+                <Label>Pagado por *</Label>
+                <Input
+                  value={paidBy}
+                  onChange={(e) => setPaidBy(e.target.value)}
+                  placeholder="Persona, banco o cuenta que pagó"
+                />
+              </div>
+
+              <div className="space-y-2">
                 <Label>Referencia / N° Cheque</Label>
                 <Input
                   value={paymentReference}
@@ -480,9 +543,129 @@ export default function AccountsPayablePage() {
             </Button>
             <Button
               onClick={handlePayment}
-              disabled={submitting || !paymentAmount || parseFloat(paymentAmount) <= 0}
+              disabled={submitting || !paymentAmount || parseFloat(paymentAmount) <= 0 || !paidBy.trim()}
             >
               {submitting ? 'Guardando...' : 'Registrar Pago'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showPreviewModal} onOpenChange={setShowPreviewModal}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Previsualización de Factura</DialogTitle>
+            <DialogDescription>
+              Vista de la factura construida con los datos registrados de la compra.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedPayable?.invoicePreview ? (
+            <div className="space-y-4 bg-white text-gray-900">
+              <div className="flex justify-between gap-6 border-b pb-4">
+                <div>
+                  <Label className="text-gray-500">Factura</Label>
+                  <div className="font-medium">{selectedPayable.invoicePreview.invoiceNumber || 'N/A'}</div>
+                  <div className="text-sm text-gray-600">
+                    {selectedPayable.invoicePreview.invoiceDate
+                      ? new Date(selectedPayable.invoicePreview.invoiceDate).toLocaleDateString()
+                      : '-'}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-lg font-bold">Factura de compra</div>
+                  <div className="font-medium">{selectedPayable.invoicePreview.supplierName}</div>
+                  {selectedPayable.invoicePreview.supplierRtn && (
+                    <div className="text-sm text-gray-600">RTN: {selectedPayable.invoicePreview.supplierRtn}</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <Label className="text-gray-500">Estado</Label>
+                  <div>{selectedPayable.invoicePreview.status || '-'}</div>
+                </div>
+                <div>
+                  <Label className="text-gray-500">CAI</Label>
+                  <div className="font-mono break-all">{selectedPayable.invoicePreview.cai || '-'}</div>
+                </div>
+              </div>
+
+              <div className="border rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-left">
+                    <tr>
+                      <th className="p-2">Descripción</th>
+                      <th className="p-2 text-right">Cant.</th>
+                      <th className="p-2 text-right">P. Unit.</th>
+                      <th className="p-2 text-right">Subtotal</th>
+                      <th className="p-2 text-right">ISV</th>
+                      <th className="p-2 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedPayable.invoicePreview.items.length > 0 ? (
+                      selectedPayable.invoicePreview.items.map((item, index) => (
+                        <tr key={index} className="border-t">
+                          <td className="p-2">{item.description || 'Sin descripción'}</td>
+                          <td className="p-2 text-right">{item.quantity}</td>
+                          <td className="p-2 text-right">{formatPreviewCurrency(item.unitPrice)}</td>
+                          <td className="p-2 text-right">{formatPreviewCurrency(item.subtotal)}</td>
+                          <td className="p-2 text-right">{formatPreviewCurrency(item.taxAmount)}</td>
+                          <td className="p-2 text-right font-medium">{formatPreviewCurrency(item.total)}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr className="border-t">
+                        <td colSpan={6} className="p-3 text-center text-gray-500">
+                          No hay artículos registrados
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot className="border-t bg-gray-50">
+                    <tr>
+                      <td colSpan={3} className="p-2 text-right">Subtotal</td>
+                      <td className="p-2 text-right">{formatPreviewCurrency(selectedPayable.invoicePreview.subtotal)}</td>
+                      <td className="p-2 text-right">ISV {selectedPayable.invoicePreview.taxRate ? `(${selectedPayable.invoicePreview.taxRate}%)` : ''}</td>
+                      <td className="p-2 text-right">{formatPreviewCurrency(selectedPayable.invoicePreview.taxAmount)}</td>
+                    </tr>
+                    <tr>
+                      <td colSpan={5} className="p-2 text-right font-bold">Total</td>
+                      <td className="p-2 text-right font-bold">{formatPreviewCurrency(selectedPayable.invoicePreview.total)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {selectedPayable.invoicePreview.documentUrl && (
+                <div className="border-t pt-3">
+                  <Label className="text-gray-500">Documento adjunto</Label>
+                  <a
+                    href={selectedPayable.invoicePreview.documentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary-700 underline"
+                  >
+                    Abrir archivo original
+                  </a>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Alert>
+              <AlertDescription>No hay datos de factura disponibles.</AlertDescription>
+            </Alert>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPreviewModal(false)}>
+              Cerrar
+            </Button>
+            <Button variant="outline" onClick={() => window.print()}>
+              <FileText className="w-4 h-4 mr-2" />
+              Imprimir
             </Button>
           </DialogFooter>
         </DialogContent>
