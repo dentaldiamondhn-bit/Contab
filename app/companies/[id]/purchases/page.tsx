@@ -127,12 +127,16 @@ export default function PurchasesPage() {
 
   // Calculate totals
   const calculateTotals = useCallback(() => {
-    const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
-    const taxAmount = items.reduce((sum, item) => sum + item.tax_amount, 0);
+    const grossTotal = items.reduce(
+      (sum, item) => sum + (item.total_cost ?? item.total ?? 0),
+      0
+    );
     const discountAmount = items.reduce((sum, item) => sum + item.discount_amount, 0);
-    const total = subtotal + taxAmount;
-    return { subtotal, taxAmount, discountAmount, total };
-  }, [items]);
+    const divisor = 1 + taxRate / 100;
+    const subtotal = divisor > 0 ? grossTotal / divisor : grossTotal;
+    const taxAmount = grossTotal - subtotal;
+    return { subtotal, taxAmount, discountAmount, total: grossTotal };
+  }, [items, taxRate]);
 
   const { subtotal, taxAmount, total } = calculateTotals();
 
