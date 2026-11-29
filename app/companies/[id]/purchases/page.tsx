@@ -21,6 +21,8 @@ import { calculateItemTotals, calculateNewItemTotals } from '@/lib/purchase-tota
 import { calculatePurchaseSummaryTotals } from '@/lib/purchase-summary-totals';
 import { supplierDisplayName } from '@/lib/purchase-display';
 import { buildPurchaseInvoicePreview } from '@/lib/purchase-invoice-preview';
+import { parametrosDeFiltrosDeCompras } from '@/lib/purchase-filters';
+import type { FiltrosDeCompras } from '@/lib/purchase-filters';
 interface Supplier {
   id: string;
   rtn: string;
@@ -80,6 +82,7 @@ export default function PurchasesPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [filtros, setFiltros] = useState<FiltrosDeCompras>({});
   const [loading, setLoading] = useState(true);
   
   // Modal states
@@ -136,11 +139,41 @@ export default function PurchasesPage() {
 
   const { subtotal, taxAmount, total } = calculateTotals();
 
+  const loadPurchases = useCallback(async () => {
+    try {
+      setLoading(true);
+      const params = parametrosDeFiltrosDeCompras({ ...filtros, search: searchTerm.trim() || undefined });
+      const url = params.size ? `/api/purchases?${params.toString()}` : '/api/purchases';
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        setPurchases(data);
+      }
+    } catch (error) {
+      console.error('Error loading purchases:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [companyId, filtros, searchTerm]);
+
+  const actualizarFiltros = (cambio: FiltrosDeCompras) => {
+    setFiltros((actuales) => ({ ...actuales, ...cambio }));
+  };
+
+  const limpiarFiltros = () => {
+    setFiltros({});
+    setSearchTerm('');
+  };
+
   useEffect(() => {
     loadSuppliers();
     loadProducts();
-    loadPurchases();
   }, [companyId]);
+
+  useEffect(() => {
+    const temporizador = setTimeout(() => void loadPurchases(), 300);
+    return () => clearTimeout(temporizador);
+  }, [loadPurchases]);
 
   useEffect(() => {
     if (selectedSupplier && isCredit) {
@@ -212,22 +245,6 @@ export default function PurchasesPage() {
       }
     } catch (error) {
       console.error('Error loading products:', error);
-    }
-  };
-
-  const loadPurchases = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`/api/purchases?companyId=${companyId}`);
-      if (res.ok) {
-        const data = await res.json();
-        console.log('Loaded purchases after update:', data);
-        setPurchases(data);
-      }
-    } catch (error) {
-      console.error('Error loading purchases:', error);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -662,15 +679,77 @@ export default function PurchasesPage() {
         </Card>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+      {/* Filters */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
+        <div className="relative md:col-span-2">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+          <Input
+            placeholder="Buscar por número de factura, proveedor..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10"
+          />
+        </div>
+        <Select
+          value={filtros.supplierId || 'all'}
+          onValueChange={(value) => actualizarFiltros({ supplierId: value === 'all' ? undefined : value })}
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="Proveedor" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los proveedores</SelectItem>
+            {suppliers.map((supplier) => (
+              <SelectItem key={supplier.id} value={supplier.id}>
+                {supplier.commercial_name || supplier.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Input
-          placeholder="Buscar por número de factura, proveedor..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="pl-10"
+          type="date"
+          value={filtros.startDate || ''}
+          onChange={(e) => actualizarFiltros({ startDate: e.target.value || undefined })}
         />
+        <Input
+          type="date"
+          value={filtros.endDate || ''}
+          onChange={(e) => actualizarFiltros({ endDate: e.target.value || undefined })}
+        />
+        <Select
+          value={filtros.is_credit === undefined ? 'all' : filtros.is_credit ? 'credit' : 'cash'}
+          onValueChange={(value) => actualizarFiltros({
+            is_credit: value === 'all' ? undefined : value === 'credit',
+          })}
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="Tipo" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los tipos</SelectItem>
+            <SelectItem value="cash">Contado</SelectItem>
+            <SelectItem value="credit">Crédito</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={filtros.paymentStatus || 'all'}
+          onValueChange={(value) => actualizarFiltros({
+            paymentStatus: value === 'all' ? undefined : value as FiltrosDeCompras['paymentStatus'],
+          })}
+        >
+          <SelectTrigger>
+            <SelectValue placeholder="Estado" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los estados</SelectItem>
+            <SelectItem value="PENDING">Pendiente</SelectItem>
+            <SelectItem value="PARTIAL">Parcial</SelectItem>
+            <SelectItem value="PAID">Pagada</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant="outline" onClick={limpiarFiltros}>
+          Limpiar
+        </Button>
       </div>
 
       {/* Purchases List */}
@@ -701,12 +780,7 @@ export default function PurchasesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {purchases
-                    .filter(p => 
-                      p.invoice_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                      supplierDisplayName(p).toLowerCase().includes(searchTerm.toLowerCase())
-                    )
-                    .map((purchase) => (
+                  {purchases.map((purchase) => (
                     <tr key={purchase.id} className="border-b hover:bg-gray-50">
                       <td className="py-3 px-4 font-medium">{purchase.invoice_number}</td>
                       <td className="py-3 px-4">{new Date(purchase.invoice_date).toLocaleDateString()}</td>
