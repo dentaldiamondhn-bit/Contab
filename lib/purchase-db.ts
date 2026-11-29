@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ErrorDeEmpresa } from '@/lib/tenant-resolver';
 import { latestPaymentAudit } from './supplier-payment-audit';
+import { filtrarCompras } from './purchase-filters';
+import type { FiltrosDeCompras } from './purchase-filters';
 
 /**
  * La empresa, YA VALIDADA por `contextoDeEmpresa`. Es la MISMA forma que devuelve
@@ -28,11 +30,9 @@ import { latestPaymentAudit } from './supplier-payment-audit';
  */
 export type EmpresaCompra = { tenantId: string; companyId: string };
 
-export interface PurchaseFilters {
+export interface PurchaseFilters extends FiltrosDeCompras {
   /** Obsoleto: la empresa viene en `empresa`. Se mantiene para no romper callers. */
   companyId?: string | null;
-  supplierId?: string | null;
-  search?: string | null;
 }
 
 /**
@@ -357,20 +357,17 @@ export async function fetchPurchases(supabase: SupabaseClient, empresa: EmpresaC
   if (filters.supplierId) {
     query = query.eq('supplier_id', filters.supplierId);
   }
+  if (filters.startDate) {
+    query = query.gte('invoice_date', filters.startDate);
+  }
+  if (filters.endDate) {
+    query = query.lte('invoice_date', `${filters.endDate}T23:59:59.999Z`);
+  }
 
   const { data, error } = await query;
   if (error) return { data: null, error };
 
-  let rows = (data || []).map(transformPurchase);
-
-  if (filters.search) {
-    const term = filters.search.toLowerCase();
-    rows = rows.filter(
-      (p: any) =>
-        String(p.invoice_number || '').toLowerCase().includes(term) ||
-        String(p.supplier_name || '').toLowerCase().includes(term)
-    );
-  }
+  const rows = (data || []).map(transformPurchase);
 
   const { data: pagos, error: pagosError } = await supabase
     .from('supplier_payments')
@@ -389,7 +386,7 @@ export async function fetchPurchases(supabase: SupabaseClient, empresa: EmpresaC
     return { data: null, error: pagosError };
   }
 
-  return { data: attachPaymentAudit(rows, payments), error: null };
+  return { data: filtrarCompras(attachPaymentAudit(rows, payments), filters), error: null };
 }
 
 export async function createPurchase(supabase: SupabaseClient, empresa: EmpresaCompra, body: any) {
