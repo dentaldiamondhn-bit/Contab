@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseServer } from '@/lib/supabase/server-lazy';
 import { exigirEmpresa, fetchPurchases, createPurchase, updatePurchase, deletePurchase } from '@/lib/purchase-db';
 import { contextoDeEmpresa, respuestaDeErrorDeEmpresa } from '@/lib/tenant-resolver';
+import { parsearFiltrosDeCompras } from '@/lib/purchase-filters';
 
 /**
  * Antes esta ruta no tomaba contexto de empresa: `fetchPurchases` filtraba por un
@@ -18,10 +19,12 @@ export async function GET(request: Request) {
   try {
     const empresa = exigirEmpresa(await contextoDeEmpresa(request));
     const { searchParams } = new URL(request.url);
-    const supplierId = searchParams.get('supplierId');
-    const search = searchParams.get('search');
+    const filtros = parsearFiltrosDeCompras(searchParams);
+    if (filtros.ok === false) {
+      return NextResponse.json({ error: filtros.error }, { status: 400 });
+    }
 
-    const { data, error } = await fetchPurchases(getSupabaseServer(), empresa, { supplierId, search });
+    const { data, error } = await fetchPurchases(getSupabaseServer(), empresa, filtros.filtros);
 
     if (error) {
       console.error('Supabase error:', error);
