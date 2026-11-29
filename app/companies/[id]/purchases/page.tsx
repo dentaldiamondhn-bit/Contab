@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -83,6 +83,7 @@ export default function PurchasesPage() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [filtros, setFiltros] = useState<FiltrosDeCompras>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   
   // Modal states
@@ -139,20 +140,33 @@ export default function PurchasesPage() {
 
   const { subtotal, taxAmount, total } = calculateTotals();
 
+  const solicitudCargasRef = useRef(0);
+
   const loadPurchases = useCallback(async () => {
+    const solicitud = ++solicitudCargasRef.current;
     try {
       setLoading(true);
+      setLoadError(null);
       const params = parametrosDeFiltrosDeCompras({ ...filtros, search: searchTerm.trim() || undefined });
       const url = params.size ? `/api/purchases?${params.toString()}` : '/api/purchases';
       const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
+      if (!res.ok) {
+        const cuerpo = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(cuerpo?.error || 'No se pudieron cargar las compras.');
+      }
+      const data = await res.json();
+      if (solicitud === solicitudCargasRef.current) {
         setPurchases(data);
       }
     } catch (error) {
-      console.error('Error loading purchases:', error);
+      if (solicitud === solicitudCargasRef.current) {
+        console.error('Error loading purchases:', error);
+        setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar las compras.');
+      }
     } finally {
-      setLoading(false);
+      if (solicitud === solicitudCargasRef.current) {
+        setLoading(false);
+      }
     }
   }, [companyId, filtros, searchTerm]);
 
@@ -583,6 +597,7 @@ export default function PurchasesPage() {
   };
 
   const previewFactura = selectedPurchase ? buildPurchaseInvoicePreview(selectedPurchase) : null;
+  const hayFiltrosActivos = Object.values(filtros).some((valor) => valor !== undefined) || searchTerm.trim().length > 0;
 
   return (
     <div className="container mx-auto p-6 space-y-6">
@@ -680,7 +695,7 @@ export default function PurchasesPage() {
       </div>
 
       {/* Filters */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-8">
         <div className="relative md:col-span-2">
           <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
           <Input
@@ -708,11 +723,15 @@ export default function PurchasesPage() {
         </Select>
         <Input
           type="date"
+          aria-label="Desde"
+          max={filtros.endDate}
           value={filtros.startDate || ''}
           onChange={(e) => actualizarFiltros({ startDate: e.target.value || undefined })}
         />
         <Input
           type="date"
+          aria-label="Hasta"
+          min={filtros.startDate}
           value={filtros.endDate || ''}
           onChange={(e) => actualizarFiltros({ endDate: e.target.value || undefined })}
         />
@@ -752,6 +771,13 @@ export default function PurchasesPage() {
         </Button>
       </div>
 
+      {loadError && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
+
       {/* Purchases List */}
       <Card>
         <CardHeader>
@@ -762,7 +788,9 @@ export default function PurchasesPage() {
             <div className="text-center py-8">Cargando...</div>
           ) : purchases.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
-              No hay compras registradas. Registre una nueva compra para comenzar.
+              {hayFiltrosActivos
+                ? 'No hay compras que coincidan con los filtros seleccionados.'
+                : 'No hay compras registradas. Registre una nueva compra para comenzar.'}
             </div>
           ) : (
             <div className="overflow-x-auto">
