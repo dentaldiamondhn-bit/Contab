@@ -786,6 +786,8 @@ export default function PurchasesPage() {
         <CardContent>
           {loading ? (
             <div className="text-center py-8">Cargando...</div>
+          ) : loadError ? (
+            <div className="text-center py-8 text-gray-500">Ajuste los filtros e intente nuevamente.</div>
           ) : purchases.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               {hayFiltrosActivos
