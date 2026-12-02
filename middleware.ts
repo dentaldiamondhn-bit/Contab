@@ -77,6 +77,9 @@ export default clerkMiddleware(async (auth, req) => {
   if (userId) {
     requestHeaders.set("x-user-jwt", userId);
   }
+  if (roleFromMetadata) {
+    requestHeaders.set("x-user-role", roleFromMetadata);
+  }
   applyAuditHeaders(requestHeaders, { userId, email: userEmail });
 
   if (typeof metadata.tenantId === "string" && metadata.tenantId) {

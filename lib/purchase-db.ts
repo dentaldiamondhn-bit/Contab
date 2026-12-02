@@ -349,6 +349,7 @@ export async function fetchPurchases(supabase: SupabaseClient, empresa: EmpresaC
     .from('Purchase')
     .select('*')
     .eq('company_id', empresa.companyId)
+    .is('deleted_at', null) // Exclude soft-deleted purchases by default
     .order('invoice_date', { ascending: false });
 
   if (filters.supplierId) {
@@ -650,9 +651,61 @@ export async function updatePurchase(supabase: SupabaseClient, empresa: EmpresaC
   return { data: transformPurchase(data), error: null };
 }
 
-export async function deletePurchase(supabase: SupabaseClient, empresa: EmpresaCompra, id: string) {
-  // Mismo IDOR que en `updatePurchase`: sin filtro de empresa, el `id` de otra
-  // empresa bastaba para borrar su compra y sus lineas y sus pagos.
+export async function deletePurchase(supabase: SupabaseClient, empresa: EmpresaCompra, id: string, deletedBy?: string, deletedByRole?: string) {
+  // Soft delete: mark as deleted instead of hard delete
+  const ahora = new Date().toISOString();
+  const { error } = await supabase
+    .from('Purchase')
+    .update({
+      deleted_at: ahora,
+      deleted_by: deletedBy || null,
+      deleted_by_role: deletedByRole || null,
+      updated_at: ahora,
+    })
+    .eq('id', id)
+    .eq('company_id', empresa.companyId)
+    .is('deleted_at', null); // Only delete if not already deleted
+
+  if (error) return { error };
+  return { error: null };
+}
+
+export async function fetchDeletedPurchases(supabase: SupabaseClient, empresa: EmpresaCompra) {
+  // Fetch soft-deleted purchases for superadmin view
+  const { data, error } = await supabase
+    .from('Purchase')
+    .select('*')
+    .eq('company_id', empresa.companyId)
+    .not('deleted_at', 'is', null)
+    .order('deleted_at', { ascending: false });
+
+  if (error) return { data: null, error };
+
+  const rows = (data || []).map((p: any) => transformPurchase(p));
+  return { data: rows, error: null };
+}
+
+export async function restorePurchase(supabase: SupabaseClient, empresa: EmpresaCompra, id: string) {
+  // Restore a soft-deleted purchase
+  const ahora = new Date().toISOString();
+  const { error } = await supabase
+    .from('Purchase')
+    .update({
+      deleted_at: null,
+      deleted_by: null,
+      deleted_by_role: null,
+      updated_at: ahora,
+    })
+    .eq('id', id)
+    .eq('company_id', empresa.companyId)
+    .not('deleted_at', 'is', null);
+
+  if (error) return { error };
+  return { error: null };
+}
+
+export async function hardDeletePurchase(supabase: SupabaseClient, empresa: EmpresaCompra, id: string) {
+  // Hard delete - only for superadmin if needed
   const { data: actual } = await supabase
     .from('Purchase')
     .select('id')

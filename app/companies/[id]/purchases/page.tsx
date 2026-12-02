@@ -13,8 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Search, Plus, FileText, Calendar, CreditCard, AlertCircle, ChevronLeft, Trash2, Upload, Printer, Eye, Edit, BarChart3, Wallet, MoreHorizontal, Menu } from 'lucide-react';
+import { Search, Plus, FileText, Calendar, CreditCard, AlertCircle, ChevronLeft, Trash2, Upload, Printer, Eye, Edit, BarChart3, Wallet, MoreHorizontal, Menu, RotateCcw } from 'lucide-react';
 import PaymentManager from '@/components/purchases/PaymentManager';
+import { useUser } from '@/contexts/UserContext';
 
 import { formatDateForDisplay, formatDateRange, isDateExpired, formatDateForInput } from '@/lib/date-utils';
 import { calculateItemTotals, calculateNewItemTotals } from '@/lib/purchase-totals';
@@ -77,6 +78,9 @@ export default function PurchasesPage() {
   const params = useParams();
   const router = useRouter();
   const companyId = params.id as string;
+  const { user } = useUser();
+  const userRole = user?.role || 'USER';
+  const isAdmin = ['SUPER_ADMIN', 'SUPPORT', 'ADMIN', 'MANAGER'].includes(userRole);
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -93,6 +97,8 @@ export default function PurchasesPage() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [deletedPurchases, setDeletedPurchases] = useState<Purchase[]>([]);
 
   // Form states
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
@@ -184,6 +190,19 @@ export default function PurchasesPage() {
     loadSuppliers();
     loadProducts();
   }, [companyId]);
+
+  const loadDeletedPurchases = async () => {
+    if (!userRole.includes('SUPER_ADMIN')) return;
+    try {
+      const res = await fetch(`/api/purchases/deleted?companyId=${companyId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setDeletedPurchases(data);
+      }
+    } catch (error) {
+      console.error('Error loading deleted purchases:', error);
+    }
+  };
 
   useEffect(() => {
     const temporizador = setTimeout(() => void loadPurchases(), 300);
@@ -438,6 +457,10 @@ export default function PurchasesPage() {
   };
 
   const handleDeletePurchase = async (purchaseId: string) => {
+    if (!isAdmin) {
+      alert('No autorizado: solo administradores pueden eliminar compras');
+      return;
+    }
     if (!confirm('¿Está seguro que desea eliminar esta compra? Esta acción no se puede deshacer.')) {
       return;
     }
@@ -618,6 +641,18 @@ export default function PurchasesPage() {
           <Button size="sm" onClick={() => { resetForm(); setShowCreateModal(true); }}>
             <Plus className="w-4 h-4 mr-2" /> Nueva Compra
           </Button>
+          {userRole === 'SUPER_ADMIN' && (
+            <Button
+              variant={showDeleted ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => {
+                setShowDeleted(!showDeleted);
+                if (!showDeleted) loadDeletedPurchases();
+              }}
+            >
+              {showDeleted ? 'Ver Activas' : 'Ver Eliminadas'}
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-10 px-3">
@@ -789,9 +824,11 @@ export default function PurchasesPage() {
             <div className="text-center py-8">Cargando...</div>
           ) : loadError ? (
             <div className="text-center py-8 text-gray-500">Ajuste los filtros e intente nuevamente.</div>
-          ) : purchases.length === 0 ? (
+          ) : (showDeleted ? deletedPurchases : purchases).length === 0 ? (
             <div className="text-center py-8 text-gray-500">
-              {hayFiltrosActivos
+              {showDeleted
+                ? 'No hay compras eliminadas.'
+                : hayFiltrosActivos
                 ? 'No hay compras que coincidan con los filtros seleccionados.'
                 : 'No hay compras registradas. Registre una nueva compra para comenzar.'}
             </div>
@@ -806,12 +843,12 @@ export default function PurchasesPage() {
                     <th className="text-left py-3 px-4">CAI</th>
                     <th className="text-right py-3 px-4">Total</th>
                     <th className="text-center py-3 px-4">Tipo</th>
-                    <th className="text-center py-3 px-4">Estado Pago</th>
+                    <th className="text-center py-3 px-4">{showDeleted ? 'Eliminado por' : 'Estado Pago'}</th>
                     <th className="text-center py-3 px-4">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {purchases.map((purchase) => (
+                  {(showDeleted ? deletedPurchases : purchases).map((purchase) => (
                     <tr key={purchase.id} className="border-b hover:bg-gray-50">
                       <td className="py-3 px-4 font-medium">{purchase.invoice_number}</td>
                       <td className="py-3 px-4">{new Date(purchase.invoice_date).toLocaleDateString()}</td>
@@ -830,7 +867,11 @@ export default function PurchasesPage() {
                         )}
                       </td>
                       <td className="py-3 px-4 text-center">
-                        {getPaymentStatusBadge(purchase.status, (purchase as any).balance_due, purchase.total)}
+                        {showDeleted
+                          ? (purchase as any).deleted_by_role
+                            ? `${(purchase as any).deleted_by_role} (${new Date((purchase as any).deleted_at).toLocaleString()})`
+                            : 'Desconocido'
+                          : getPaymentStatusBadge(purchase.status, (purchase as any).balance_due, purchase.total)}
                       </td>
                       <td className="py-3 px-4 text-right relative">
                         <div className="flex justify-end gap-2">
@@ -849,39 +890,68 @@ export default function PurchasesPage() {
                                 <MoreHorizontal className="w-4 h-4" />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" side="right" className="w-48" style={{ left: 'auto !important', right: '0 !important' }} forceMount>
-                              <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowViewModal(true); }}>
-                                <Eye className="w-4 h-4 mr-2" />
-                                Ver detalles
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowPreviewModal(true); }}>
-                                <FileText className="w-4 h-4 mr-2" />
-                                Previsualizar factura
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowPaymentModal(true); }}>
-                                <Wallet className="w-4 h-4 mr-2" />
-                                Gestionar pagos
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                disabled={(purchase as any).balance_due <= 0}
-                                onClick={() => {
-                                  if ((purchase as any).balance_due <= 0) return;
-                                  setSelectedPurchase(purchase);
-                                  setItems((purchase as any).items || []);
-                                  setShowEditModal(true);
-                                }}
-                              >
-                                <Edit className="w-4 h-4 mr-2" />
-                                Editar compra
-                              </DropdownMenuItem>
-                              <DropdownMenuItem 
-                                onClick={() => handleDeletePurchase(purchase.id)}
-                                className="text-red-600"
-                              >
-                                <Trash2 className="w-4 h-4 mr-2" />
-                                Eliminar compra
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
+                              <DropdownMenuContent align="end" side="right" className="w-48" style={{ left: 'auto !important', right: '0 !important' }} forceMount>
+                                <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowViewModal(true); }}>
+                                  <Eye className="w-4 h-4 mr-2" />
+                                  Ver detalles
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowPreviewModal(true); }}>
+                                  <FileText className="w-4 h-4 mr-2" />
+                                  Previsualizar factura
+                                </DropdownMenuItem>
+                                {!showDeleted && (
+                                  <>
+                                    <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowPaymentModal(true); }}>
+                                      <Wallet className="w-4 h-4 mr-2" />
+                                      Gestionar pagos
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      disabled={(purchase as any).balance_due <= 0}
+                                      onClick={() => {
+                                        if ((purchase as any).balance_due <= 0) return;
+                                        setSelectedPurchase(purchase);
+                                        setItems((purchase as any).items || []);
+                                        setShowEditModal(true);
+                                      }}
+                                    >
+                                      <Edit className="w-4 h-4 mr-2" />
+                                      Editar compra
+                                    </DropdownMenuItem>
+                                    {isAdmin && (
+                                      <DropdownMenuItem 
+                                        onClick={() => handleDeletePurchase(purchase.id)}
+                                        className="text-red-600"
+                                      >
+                                        <Trash2 className="w-4 h-4 mr-2" />
+                                        Eliminar compra
+                                      </DropdownMenuItem>
+                                    )}
+                                  </>
+                                )}
+                                {showDeleted && userRole === 'SUPER_ADMIN' && (
+                                  <DropdownMenuItem
+                                    onClick={async () => {
+                                      try {
+                                        const res = await fetch(`/api/purchases/${purchase.id}/restore?companyId=${companyId}`, {
+                                          method: 'POST',
+                                        });
+                                        if (res.ok) {
+                                          alert('Compra restaurada exitosamente');
+                                          loadDeletedPurchases();
+                                        } else {
+                                          const error = await res.json();
+                                          alert('Error: ' + (error.error || 'No se pudo restaurar la compra'));
+                                        }
+                                      } catch (error) {
+                                        alert('Error al restaurar la compra');
+                                      }
+                                    }}
+                                  >
+                                    <RotateCcw className="w-4 h-4 mr-2" />
+                                    Restaurar compra
+                                  </DropdownMenuItem>
+                                )}
+                              </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
                       </td>
