@@ -82,8 +82,11 @@ export default clerkMiddleware(async (auth, req) => {
   }
   applyAuditHeaders(requestHeaders, { userId, email: userEmail });
 
-  if (typeof metadata.tenantId === "string" && metadata.tenantId) {
-    requestHeaders.set("x-tenant-id", metadata.tenantId);
+  // Usar tenant de impersonación si existe, sino el del metadata global
+  const impersonatedTenantId = req.cookies.get("impersonated_tenant_id")?.value;
+  const effectiveTenantId = impersonatedTenantId || metadata.tenantId;
+  if (typeof effectiveTenantId === "string" && effectiveTenantId) {
+    requestHeaders.set("x-tenant-id", effectiveTenantId);
   }
 
   // Empresa y sede activas: el selector escribe estas cookies y aqui se
