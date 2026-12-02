@@ -251,9 +251,6 @@ export function purchaseUpdateDe(body: any, notasPrevias: any, opciones: { ahora
 
 export function purchaseRecomputeDe(paid: number, total: number, isCredit: boolean, ahora?: string) {
   const updated_at = ahora || new Date().toISOString();
-  if (!isCredit) {
-    return { status: 'PAID', amount_paid: total, balance_due: 0, updated_at };
-  }
   const balance = Math.max(total - paid, 0);
   let status: string;
   if (balance <= 0) status = 'PAID';
@@ -367,7 +364,27 @@ export async function fetchPurchases(supabase: SupabaseClient, empresa: EmpresaC
   const { data, error } = await query;
   if (error) return { data: null, error };
 
-  const rows = (data || []).map(transformPurchase);
+  const purchaseIds = (data || []).map((p: any) => p.id).filter(Boolean);
+  let itemsByPurchase = new Map<string, any[]>();
+  if (purchaseIds.length > 0) {
+    const { data: itemRows, error: itemsError } = await supabase
+      .from('PurchaseItem')
+      .select('*')
+      .eq('company_id', empresa.companyId)
+      .in('purchase_order_id', purchaseIds);
+    if (itemsError) return { data: null, error: itemsError };
+    for (const item of itemRows || []) {
+      const purchaseId = String((item as any).purchase_order_id || '');
+      if (!purchaseId) continue;
+      const actuales = itemsByPurchase.get(purchaseId) || [];
+      actuales.push(item);
+      itemsByPurchase.set(purchaseId, actuales);
+    }
+  }
+
+  const rows = (data || []).map((p: any) =>
+    transformPurchase({ ...p, items: itemsByPurchase.get(p.id) || [] })
+  );
 
   const { data: pagos, error: pagosError } = await supabase
     .from('supplier_payments')

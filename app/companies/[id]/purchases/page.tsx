@@ -148,7 +148,8 @@ export default function PurchasesPage() {
       setLoading(true);
       setLoadError(null);
       const params = parametrosDeFiltrosDeCompras({ ...filtros, search: searchTerm.trim() || undefined });
-      const url = params.size ? `/api/purchases?${params.toString()}` : '/api/purchases';
+      const baseUrl = params.size ? `/api/purchases?${params.toString()}` : '/api/purchases';
+      const url = `${baseUrl}${params.size ? '&' : '?'}companyId=${companyId}`;
       const res = await fetch(url);
       if (!res.ok) {
         const cuerpo = await res.json().catch(() => null) as { error?: string } | null;
@@ -389,7 +390,7 @@ export default function PurchasesPage() {
         companyId,
       };
 
-      const res = await fetch('/api/purchases', {
+      const res = await fetch(`/api/purchases?companyId=${companyId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(purchaseData),
@@ -442,7 +443,7 @@ export default function PurchasesPage() {
     }
 
     try {
-      const res = await fetch(`/api/purchases?id=${purchaseId}`, {
+      const res = await fetch(`/api/purchases?id=${purchaseId}&companyId=${companyId}`, {
         method: 'DELETE',
       });
 
@@ -548,7 +549,7 @@ export default function PurchasesPage() {
         companyId,
       };
 
-      const res = await fetch(`/api/purchases?id=${selectedPurchase?.id}`, {
+      const res = await fetch(`/api/purchases?id=${selectedPurchase?.id}&companyId=${companyId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(purchaseData),
@@ -861,7 +862,15 @@ export default function PurchasesPage() {
                                 <Wallet className="w-4 h-4 mr-2" />
                                 Gestionar pagos
                               </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => { setSelectedPurchase(purchase); setShowEditModal(true); }}>
+                              <DropdownMenuItem
+                                disabled={(purchase as any).balance_due <= 0}
+                                onClick={() => {
+                                  if ((purchase as any).balance_due <= 0) return;
+                                  setSelectedPurchase(purchase);
+                                  setItems((purchase as any).items || []);
+                                  setShowEditModal(true);
+                                }}
+                              >
                                 <Edit className="w-4 h-4 mr-2" />
                                 Editar compra
                               </DropdownMenuItem>
@@ -1893,6 +1902,7 @@ export default function PurchasesPage() {
           isOpen={showPaymentModal}
           onClose={() => setShowPaymentModal(false)}
           onPaymentUpdate={loadPurchases}
+          companyId={companyId}
         />
       )}
     </div>

@@ -36,11 +36,21 @@ interface Purchase {
   supplier_name?: string;
 }
 
+interface Employee {
+  id: string;
+  firstName: string;
+  lastName: string;
+  identityNumber?: string;
+  position?: string;
+  department?: string;
+}
+
 interface PaymentManagerProps {
   purchase: Purchase;
   isOpen: boolean;
   onClose: () => void;
   onPaymentUpdate: () => void;
+  companyId: string;
 }
 
 const PAYMENT_METHODS = [
@@ -51,8 +61,9 @@ const PAYMENT_METHODS = [
   { value: 'other', label: 'Otro' },
 ];
 
-export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpdate }: PaymentManagerProps) {
+export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpdate, companyId }: PaymentManagerProps) {
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(false);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [formData, setFormData] = useState({
@@ -62,7 +73,30 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
     payment_date: new Date().toISOString().split('T')[0],
     paid_by: '',
   });
+  const [paidByLabel, setPaidByLabel] = useState('');
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
+
+  // Update paid_by label when employees or formData.paid_by changes
+  useEffect(() => {
+    if (formData.paid_by) {
+      const emp = employees.find(e => e.id === formData.paid_by);
+      setPaidByLabel(emp ? `${emp.firstName} ${emp.lastName}` : formData.paid_by);
+    } else {
+      setPaidByLabel('');
+    }
+  }, [formData.paid_by, employees]);
+
+  useEffect(() => {
+    if (isOpen && companyId) {
+      fetch(`/api/companies/${companyId}/employees?fields=id,first_name,last_name,identity_number,position,department`)
+        .then(res => {
+          if (!res.ok) throw new Error('Failed to fetch employees');
+          return res.json();
+        })
+        .then(data => setEmployees(data))
+        .catch(err => console.error('Error loading employees:', err));
+    }
+  }, [isOpen, companyId]);
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('es-HN', {
@@ -152,6 +186,11 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
       paid_by: payment.paid_by || '',
     });
     setShowPaymentForm(true);
+  };
+
+  const getEmployeeName = (empId: string) => {
+    const emp = employees.find(e => e.id === empId);
+    return emp ? `${emp.firstName} ${emp.lastName}` : empId;
   };
 
   const handleDelete = async (paymentId: string) => {
@@ -289,13 +328,35 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
                     </div>
                     <div>
                       <Label htmlFor="paid_by">Pagado por *</Label>
-                      <Input
-                        id="paid_by"
-                        value={formData.paid_by}
-                        onChange={(e) => setFormData({ ...formData, paid_by: e.target.value })}
-                        placeholder="Nombre de quien realizó el pago"
-                        required
-                      />
+                      <Select value={formData.paid_by} onValueChange={(value) => setFormData({ ...formData, paid_by: value })}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccione empleado">
+                            {paidByLabel}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {employees.length === 0 ? (
+                            <>
+                            <SelectItem value="">
+                              Cargando empleados...
+                            </SelectItem>
+                            </>
+                          ) : (
+                            <>
+                              {formData.paid_by && !employees.some(e => e.id === formData.paid_by) && (
+                                <SelectItem key="current" value={formData.paid_by}>
+                                  {getEmployeeName(formData.paid_by)}
+                                </SelectItem>
+                              )}
+                              {employees.map((emp) => (
+                                <SelectItem key={emp.id} value={emp.id}>
+                                  {emp.firstName} {emp.lastName} {emp.identityNumber ? `(${emp.identityNumber})` : ''} {emp.position ? `- ${emp.position}` : ''}
+                                </SelectItem>
+                              ))}
+                            </>
+                          )}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                   <div className="flex gap-2">
@@ -361,7 +422,7 @@ export default function PaymentManager({ purchase, isOpen, onClose, onPaymentUpd
                         </div>
                         {(payment.paid_by || payment.recorded_by) && (
                           <div className="text-xs text-gray-500 mt-1">
-                            {payment.paid_by && `Pagado por: ${payment.paid_by}`}
+                            {payment.paid_by && `Pagado por: ${getEmployeeName(payment.paid_by)}`}
                             {payment.paid_by && payment.recorded_by && ' · '}
                             {payment.recorded_by && `Registrado por: ${payment.recorded_by}`}
                           </div>

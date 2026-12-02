@@ -15,7 +15,8 @@ const isPublicRoute = createRouteMatcher([
   "/api/paypal/(.*)",
   "/api/webhooks(.*)",
   "/api/suppliers(.*)",
-  "/api/purchases/reports(.*)",
+  "/api/purchases(.*)",
+  "/api/companies/:id/employees(.*)",
   // Clerk OAuth callbacks and internal routes
   "/sign-in(.*)",
   "/sign-up(.*)",
