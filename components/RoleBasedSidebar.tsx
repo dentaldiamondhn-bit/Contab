@@ -394,7 +394,7 @@ export default function RoleBasedSidebar() {
   const { collapsed, toggleCollapsed } = useSidebar();
   const pathname = usePathname();
   const { user, isLoaded } = useUser();
-  const { currentTenant } = useTenant();
+  const { currentTenant, isImpersonating } = useTenant();
   // El `[id]` de las rutas `/companies/[id]/...` es `companies.id` (un UUID), NO
   // `currentTenant.id`, que es el codigo del tenant ("TEST1DS") y comparten todas
   // las empresas de un tenant. Con el codigo del tenant, `contextoDeEmpresa` no
@@ -417,7 +417,7 @@ export default function RoleBasedSidebar() {
   // `rolDeEmpresa()`); `empresas` viene de `/api/workspace`, ya validada.
   const esContador = empresas.some((e) => e.relationship === 'accountant');
 
-  // Get navigation based on user role
+  // Get navigation based on user role and impersonation state
   const getNavigationByRole = () => {
     if (!isLoaded || !user) return [];
 
@@ -425,7 +425,12 @@ export default function RoleBasedSidebar() {
                  user.unsafeMetadata?.role ||
                  (user as any).privateMetadata?.role;
     
-    // Si es rol SUPER_ADMIN, mostrar navegación de SUPER_ADMIN
+    // Si es SUPER_ADMIN y está impersonando un tenant, mostrar navegación del tenant (como usuario normal)
+    if (role === 'SUPER_ADMIN' && isImpersonating) {
+      return userNavigation; // Navegación de usuario normal del tenant
+    }
+    
+    // Si es rol SUPER_ADMIN sin impersonar, mostrar navegación global de SUPER_ADMIN
     if (role === 'SUPER_ADMIN') {
       return superAdminNavigation;
     }
@@ -456,9 +461,9 @@ export default function RoleBasedSidebar() {
   const activeModules = (currentTenant as any)?.activeModules || [];
   
   const role = user?.publicMetadata?.role || 
-               user?.unsafeMetadata?.role ||
-               (user as any)?.privateMetadata?.role;
-  const isSuperAdminOrSupport = role === 'SUPER_ADMIN' || role === 'SUPPORT';
+                 user?.unsafeMetadata?.role ||
+                 (user as any).privateMetadata?.role;
+  const isSuperAdminOrSupport = (role === 'SUPER_ADMIN' && !isImpersonating) || role === 'SUPPORT';
 
   const navigation = rawNavigation.filter(item => {
     // Super admins and support see everything
