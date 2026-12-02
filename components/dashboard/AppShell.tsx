@@ -6,6 +6,8 @@ import { Shield, X } from "lucide-react";
 import RoleBasedSidebar from "@/components/RoleBasedSidebar";
 import { TenantHeader } from "@/components/dashboard/TenantHeader";
 import { WorkspaceBar } from "@/components/workspace/WorkspaceBar";
+import { CompanySwitcher } from "@/components/dashboard/CompanySwitcher";
+import { useTenant } from "@/lib/contexts/TenantContext";
 import ErrorBoundary from "@/components/ErrorBoundary";
 
 /**
@@ -20,6 +22,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 export function AppShell({ children }: { children: ReactNode }) {
   const { isLoaded } = useUser();
   const [isImpersonating, setIsImpersonating] = useState(false);
+  const { tenants, currentTenant, isSuperAdmin, isImpersonating: contextImpersonating } = useTenant();
 
   useEffect(() => {
     setIsImpersonating(
@@ -39,9 +42,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  const isImpersonatingNow = contextImpersonating || isImpersonating;
+
   return (
     <div className="h-screen bg-gray-50 flex flex-col overflow-hidden">
-      {isImpersonating && (
+      {isImpersonatingNow && (
         <div className="bg-orange-500 text-white px-4 py-2 flex items-center justify-between text-sm font-medium z-50 shrink-0">
           <div className="flex items-center gap-2">
             <Shield className="h-4 w-4" />
@@ -60,7 +65,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <TenantHeader tenants={[]} />
+      <TenantHeader tenants={tenants} />
+      
+      {isSuperAdmin && (
+        <div className="px-4 sm:px-6 lg:px-8 py-2 border-b border-gray-100">
+          <CompanySwitcher tenants={tenants} />
+        </div>
+      )}
 
       {/* Empresa y sede activas, siempre a la vista. */}
       <WorkspaceBar />
