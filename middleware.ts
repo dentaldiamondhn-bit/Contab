@@ -40,18 +40,24 @@ export default clerkMiddleware(async (auth, req) => {
 
   const { userId, sessionClaims } = await auth();
   
-  // Robust role extraction: check multiple possible locations in sessionClaims
+  // Robust role extraction: check ALL possible locations in sessionClaims
   const metadata = (sessionClaims?.metadata as Record<string, unknown>) || {};
   const publicMetadata = (sessionClaims?.publicMetadata as Record<string, unknown>) || {};
   const unsafeMetadata = (sessionClaims?.unsafeMetadata as Record<string, unknown>) || {};
   const privateMetadata = ((sessionClaims as any)?.privateMetadata as Record<string, unknown>) || {};
   
-  // Check role in all possible metadata locations
+  // Also check direct fields on sessionClaims
+  const directRole = (sessionClaims as any)?.role as string | undefined;
+  const orgRole = (sessionClaims as any)?.org_role as string | undefined;
+  
+  // Check role in ALL possible metadata locations
   const roleFromMetadata = 
     (metadata.role as string) || 
     (publicMetadata.role as string) || 
     (unsafeMetadata.role as string) || 
     (privateMetadata.role as string) || 
+    directRole ||
+    orgRole ||
     "USER";
   
   const userEmail = (sessionClaims as { email?: string } | null)?.email || "";
