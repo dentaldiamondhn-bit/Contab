@@ -39,8 +39,21 @@ export default clerkMiddleware(async (auth, req) => {
   }
 
   const { userId, sessionClaims } = await auth();
+  
+  // Robust role extraction: check multiple possible locations in sessionClaims
   const metadata = (sessionClaims?.metadata as Record<string, unknown>) || {};
-  const roleFromMetadata = (metadata.role as string) || "USER";
+  const publicMetadata = (sessionClaims?.publicMetadata as Record<string, unknown>) || {};
+  const unsafeMetadata = (sessionClaims?.unsafeMetadata as Record<string, unknown>) || {};
+  const privateMetadata = ((sessionClaims as any)?.privateMetadata as Record<string, unknown>) || {};
+  
+  // Check role in all possible metadata locations
+  const roleFromMetadata = 
+    (metadata.role as string) || 
+    (publicMetadata.role as string) || 
+    (unsafeMetadata.role as string) || 
+    (privateMetadata.role as string) || 
+    "USER";
+  
   const userEmail = (sessionClaims as { email?: string } | null)?.email || "";
 
   const isSuperAdmin =
@@ -77,7 +90,7 @@ export default clerkMiddleware(async (auth, req) => {
   if (userId) {
     requestHeaders.set("x-user-jwt", userId);
   }
-  if (roleFromMetadata) {
+  if (roleFromMetadata && roleFromMetadata !== "USER") {
     requestHeaders.set("x-user-role", roleFromMetadata);
   }
   applyAuditHeaders(requestHeaders, { userId, email: userEmail });
